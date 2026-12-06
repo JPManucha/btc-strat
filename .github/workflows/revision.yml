@@ -42,6 +42,16 @@ jobs:
           else
             python -m estrategia.main
           fi
+      - name: Publicar el panel en Cloudflare Pages
+        if: ${{ hashFiles('panel.html') != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "Sin Cloudflare configurado: no publico el panel"; exit 0; fi
+          mkdir -p sitio && cp panel.html sitio/index.html
+          npx --yes wrangler@4 pages project create btc-strat --production-branch=main 2>/dev/null || true
+          npx --yes wrangler@4 pages deploy sitio --project-name=btc-strat --branch=panel --commit-dirty=true
       - name: Guardar estado
         run: |
           git config user.name "estrategia-btc-bot"
