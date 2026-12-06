@@ -1,0 +1,147 @@
+# Estrategia BTC por zonas — vigilante automático
+
+App que revisa la estrategia todos los días y te avisa por **Telegram** y **mail** qué hacer, por qué y qué condiciones se cumplen.
+Corre gratis en **GitHub Actions**: no necesitás dejar ninguna compu prendida.
+
+## Qué hace
+
+| Cuándo | Qué revisa | Qué te manda |
+|---|---|---|
+| Día 5 de cada mes | Aporte mensual | Comprar USD 1.000 de BTC (o guardarlos en USDC durante la pausa de techo) · recompra 1/3 de los USDC si MVRV < umbral · red de seguridad 1/6 desde el mes 33 · pago de adelantos |
+| Cada lunes | Zona de techo | Vender 3% (si se cumplen las 4 condiciones) · aviso "zona de euforia, todavía no vender" · resumen semanal |
+| Todos los días | Préstamo Nexo | LTV estimado, regla de salida si BTC cae −15%, aviso de los 45 días |
+| Opcional | Adelantos en correcciones alcistas | Desactivado por defecto (`opcion_adelantos.activa`) |
+
+Cada mensaje trae: la acción, el monto en USD y BTC, el motivo, cada condición con ✅/❌, la fase del ciclo, los umbrales extrapolados del ciclo actual y tu cartera.
+
+## Pausa de techo
+
+Desde la **primera venta del ciclo** (señal de que estamos en la zona cara), el aporte mensual se **guarda en USDC** en vez de comprar BTC. La pausa termina cuando el MVRV baja del umbral de recompra —ahí se recompra todo junto, lo vendido y lo guardado— o, si eso no pasa, en el mes 33 del ciclo (red de seguridad). Si en un ciclo nunca se vende, no hay pausa.
+
+En el historial 2016–2026 dejó entre +7% y +18% más BTC por ciclo que comprar todos los meses. Se apaga con `pausa_aporte.activa: false`.
+
+## Panel: resumen, gráficos y simulador
+
+En cada revisión la app arma `panel.html`, una página que se abre en el navegador (también en el celular) con dos pestañas:
+
+- **Resumen**: cuántos BTC tenés, valor total, cuánto pusiste y resultado, comparación contra haber hecho solo DCA, situación del mercado (precio, MVRV, fase, distancia a los umbrales, las 4 condiciones de venta), gráficos de precio con tus operaciones, MVRV con los umbrales y tus BTC en el tiempo, pendientes y la tabla de pasos ejecutados.
+- **Simulador**: el mismo simulador de siempre, arrancando con los datos de mercado actualizados y con tus BTC reales.
+
+Te llega adjunto al resumen de cada lunes (mail y Telegram) y cuando quieras con `/panel`. También queda guardado en el repo.
+
+> Para abrirlo desde el celular: en Telegram tocá el archivo y elegí abrirlo con el navegador; en Gmail, descargalo y abrilo. El simulador necesita internet (carga la librería de gráficos).
+
+## Confirmar lo que hiciste
+
+Cada acción (compra, venta, recompra, adelanto, pago) queda **pendiente** hasta que la marques. Tu cartera solo se actualiza con lo confirmado.
+
+- **En el mail**: botones *✅ Lo hice*, *✏️ Otro monto* y *✖️ No lo hice*. Cada uno abre un mail ya escrito hacia el buzón de la app: solo tocás **Enviar**. En *Otro monto* cambiás los números `usd=` y `btc=` antes de enviar.
+- **En Telegram**: botones *✅ Hice…* / *✖️ No* debajo del mensaje, o `/hecho ID`, `/hecho ID 1450 0.018`, `/no ID`.
+- **Si no confirmás**: te lo vuelve a mandar cada día (🔔 Recordatorio) con el monto al precio del día. Vence a los 6 días las ventas (el lunes siguiente hay recomendación nueva) y a los 25 las compras; al vencer te avisa.
+- La app revisa tus confirmaciones **cada hora**; los avisos salen desde las 9 (Mendoza).
+
+Para volver al modo anterior (asumir que todo se hizo) poné `confirmacion.activa: false`.
+
+Los umbrales se recalculan solos: cuando se cierra una época de halving, la app agrega el techo y el piso de MVRV de esa época y vuelve a extrapolar.
+
+## Puesta en marcha (unos 15 minutos)
+
+### 1. Repositorio
+1. Creá un repositorio **privado** en GitHub (ej. `estrategia-btc`).
+2. Subí todos los archivos de esta carpeta (botón *Add file → Upload files*, arrastrando la carpeta completa, incluida `.github`).
+
+> Si la carpeta `.github` no se sube arrastrando, creá a mano el archivo `.github/workflows/revision.yml` y pegá su contenido.
+
+### 2. Bot de Telegram
+1. En Telegram hablale a **@BotFather** → `/newbot` → elegí nombre. Te da un **token** (`123456:ABC...`).
+2. Escribile cualquier cosa a tu bot nuevo.
+3. Abrí en el navegador `https://api.telegram.org/bot<TOKEN>/getUpdates` y buscá `"chat":{"id":NNNNNN` → ese número es tu **chat_id**.
+
+### 3. Mail (Gmail)
+1. Activá la verificación en dos pasos en tu cuenta de Google.
+2. Entrá a *Cuenta de Google → Seguridad → Contraseñas de aplicaciones* y creá una (16 letras).
+3. La misma contraseña sirve para leer tus confirmaciones (IMAP, `imap.gmail.com`). Gmail lo trae activado; si no, *Configuración → Reenvío y correo POP/IMAP → Habilitar IMAP*.
+
+Podés usar tu Gmail de siempre para todo, o crear uno solo para la app (más prolijo). La app solo acepta confirmaciones enviadas desde `SMTP_USER` o `EMAIL_TO`.
+
+### 4. Secrets
+En el repo: *Settings → Secrets and variables → Actions → New repository secret*. Cargá:
+
+| Secret | Valor |
+|---|---|
+| `TELEGRAM_BOT_TOKEN` | token de BotFather |
+| `TELEGRAM_CHAT_ID` | tu chat_id |
+| `SMTP_HOST` | `smtp.gmail.com` |
+| `SMTP_PORT` | `465` |
+| `SMTP_USER` | tu Gmail |
+| `SMTP_PASS` | la contraseña de aplicación |
+| `EMAIL_TO` | mail donde querés recibir los avisos |
+
+Si no cargás los de mail, solo usa Telegram (y viceversa). **Nunca** pongas estas claves en los archivos del repo.
+
+### 5. Tu tenencia inicial
+Editá `estado.json` con lo que tenés hoy:
+
+```json
+"btc": 0.0257,
+"usdc": 0,
+"btc_maximo": 0.0257
+```
+
+O, ya andando, mandale al bot: `/ajustar btc 0.0257` y `/ajustar maximo 0.0257`.
+
+### 6. Probar
+*Actions → Revisión diaria de la estrategia BTC → Run workflow*, con `forzar = semanal` o `mensual`. En un minuto te llega el mensaje.
+
+## Comandos del bot
+
+Se leen en la próxima revisión (cada hora, no es instantáneo).
+
+| Comando | Para qué |
+|---|---|
+| `/estado` | Resumen de cartera, umbrales y fase |
+| `/panel` | Te manda el panel (resumen, gráficos y simulador) |
+| `/pendientes` | Lo que falta confirmar, con su id |
+| `/hecho V250310` | Confirmar tal cual se recomendó |
+| `/hecho V250310 1450 0.018` | Confirmar con otro monto (USD, BTC) |
+| `/no V250310` | No lo hiciste: deja de recordarlo |
+| `/compra 0.01 1000` | Registrar una compra (BTC, USD) |
+| `/venta 0.002 200` | Registrar una venta |
+| `/recompra 0.005 500` | Registrar una recompra con USDC |
+| `/ajustar btc 0.05` | Corregir saldo (`btc`, `usdc`, `maximo`, `deuda`) |
+| `/prestamo saldado` | Cortar las alertas del préstamo |
+| `/ayuda` | Lista de comandos |
+
+`/compra`, `/venta`, `/recompra` y `/ajustar` sirven para operaciones fuera de la estrategia o para corregir saldos.
+
+## Configuración (`config.yml`)
+
+- `aporte_mensual_usd`, `dia_de_aporte`: cuánto y cuándo.
+- `ventas` / `recompra`: parámetros de la estrategia (3% semanal, núcleo 50%, ventana 10–24 meses, piso 1,5…).
+- `prestamo`: datos del préstamo de Nexo. **Cuando lo devuelvas, poné `activo: false`** (o mandá `/prestamo saldado`).
+- `opcion_adelantos.activa`: `true` para recibir avisos de compra adelantada en correcciones de mercado alcista.
+- `notificaciones`: prender/apagar Telegram, mail y resumen semanal.
+- `confirmacion`: activar la confirmación y cada cuántos días recordar. `hora_de_aviso`: desde qué hora salen los avisos.
+
+## Archivos
+
+- `estrategia/reglas.py` — las reglas (umbrales, condiciones, acciones).
+- `estrategia/mensajes.py` — arma los mensajes.
+- `estrategia/datos.py` — precio y MVRV (Coin Metrics, CoinGecko de respaldo para el precio).
+- `estado.json` — tu cartera según la app (se actualiza sola en cada corrida).
+- `registro.csv` — historial de todas las recomendaciones.
+- `estrategia/pendientes.py` — confirmaciones, recordatorios y vencimientos.
+- `estrategia/panel.py` y `simulador.tpl.html` — el panel.
+- `panel.html` — el último panel generado.
+- `tests/` — 25 tests, incluida una reproducción histórica 2019–2026 que da los mismos BTC que el backtest.
+
+Correr local: `pip install -r requirements.txt && python -m pytest -q`
+Simular un día: `python -m estrategia.main --csv tests/btc_2015_2026.csv --fecha 2025-03-10 --forzar semanal --no-enviar`
+
+## Límites
+
+- El MVRV viene de la API comunitaria de Coin Metrics, que publica con un día de atraso. Las condiciones usan el dato de ayer; el monto usa el precio actual.
+- Correr cada hora usa unos 750 de los 2.000 minutos gratis por mes de GitHub para repos privados. Si querés ahorrar, cambiá el cron a cada 3 horas (`17 */3 * * *`): las confirmaciones tardan más en registrarse.
+- GitHub puede demorar el cron unos minutos en horas pico, y pausa los workflows programados de repos sin actividad por 60 días (los commits del estado lo mantienen activo).
+- La app **no opera** por vos: avisa. La decisión y la ejecución son tuyas. No es asesoramiento financiero.
+# btc-strat
