@@ -13,10 +13,11 @@ from pathlib import Path
 
 import pandas as pd
 
-from .reglas import Indicadores, condiciones_techo
+from .reglas import Indicadores, condiciones_techo, epoca, halvings
 from .mensajes import fase
 
 TPL_SIM = Path(__file__).with_name("simulador.tpl.html")
+MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
 COL = {"guardar": "#f2a600", "compra": "#257de0", "venta": "#f47230", "recompra": "#00b894", "adelanto": "#6a4ce2", "pago": "#888888"}
 NOMBRE = {"guardar": "Guardado", "compra": "Compra", "venta": "Venta", "recompra": "Recompra", "adelanto": "Adelanto", "pago": "Pago",
           "ajuste": "Ajuste"}
@@ -35,70 +36,21 @@ def _escala(v0, v1, p0, p1, log=False):
 
 
 def grafico(series: list[dict], fechas: list[pd.Timestamp], alto=220, log=False, lineas_h=(), marcas=(),
-            fmt_y=lambda v: fm(v), escalon=False, cid="g") -> str:
-    """Gráfico de líneas con eje de fechas común. series: [{nombre, valores, color}]."""
-    W, H, ml, mr, mt, mb = 440, alto, 44, 66, 10, 22
-    vals = [v for s in series for v in s["valores"] if v is not None] + [y for y, *_ in lineas_h]
-    vals += [m["y"] for m in marcas]
-    lo, hi = min(vals), max(vals)
-    if log:
-        lo, hi = lo * 0.92, hi * 1.08
-    else:
-        pad = (hi - lo) * 0.08 or 1
-        lo, hi = max(0, lo - pad) if lo >= 0 else lo - pad, hi + pad
-    t0, t1 = fechas[0].value, fechas[-1].value
-    X = _escala(t0, t1, ml, W - mr)
-    Y = _escala(lo, hi, H - mb, mt, log)
-    o = [f"<svg viewBox='0 0 {W} {H}' class='chart' id='{cid}' role='img'>"]
-    # grilla y eje y
-    if log:
-        ticks = [10 ** e * k for e in range(0, 8) for k in (1, 2, 5) if lo <= 10 ** e * k <= hi]
-    else:
-        paso = 10 ** math.floor(math.log10((hi - lo) / 4 or 1))
-        paso *= next(k for k in (1, 2, 2.5, 5, 10) if (hi - lo) / (paso * k) <= 5)
-        ticks = [paso * i for i in range(math.ceil(lo / paso), math.floor(hi / paso) + 1)]
-    for t in ticks:
-        o.append(f"<line x1='{ml}' x2='{W - mr}' y1='{Y(t):.1f}' y2='{Y(t):.1f}' class='grid'/>"
-                 f"<text x='{ml - 6}' y='{Y(t) + 4:.1f}' class='ax' text-anchor='end'>{fmt_y(t)}</text>")
-    # eje x: un rótulo por trimestre o por mes
-    meses = pd.date_range(fechas[0].normalize().replace(day=1), fechas[-1], freq="MS")
-    salto = max(1, len(meses) // 4)
-    for m in meses[::salto]:
-        if m < fechas[0]:
-            continue
-        o.append(f"<text x='{X(m.value):.1f}' y='{H - 8}' class='ax' text-anchor='middle'>{m:%m/%y}</text>")
-    # umbrales horizontales
-    for y, nombre, color in lineas_h:
-        o.append(f"<line x1='{ml}' x2='{W - mr}' y1='{Y(y):.1f}' y2='{Y(y):.1f}' stroke='{color}' stroke-width='1.5' "
-                 f"stroke-dasharray='5 4'/><text x='{W - mr + 6}' y='{Y(y) + 4:.1f}' class='lb'>{nombre}</text>")
-    # series
-    datos_js = []
-    for s in series:
-        pts, prev = [], None
-        for f, v in zip(fechas, s["valores"]):
-            if v is None:
-                continue
-            x, y = X(f.value), Y(v)
-            if escalon and prev is not None:
-                pts.append(f"{x:.1f},{prev:.1f}")
-            pts.append(f"{x:.1f},{y:.1f}")
-            prev = y
-        o.append(f"<polyline points='{' '.join(pts)}' fill='none' stroke='{s['color']}' stroke-width='2' "
-                 "stroke-linejoin='round' stroke-linecap='round'/>")
-        ult = next((v for v in reversed(s["valores"]) if v is not None), None)
-        if ult is not None and len(series) > 1:
-            o.append(f"<text x='{W - mr + 6}' y='{Y(ult) + 4:.1f}' class='lb'>{html.escape(s['nombre'])}</text>")
-        datos_js.append({"n": s["nombre"], "c": s["color"], "v": s["valores"]})
-    # marcas (pasos ejecutados)
-    for m in marcas:
-        x, y = X(pd.Timestamp(m["fecha"]).value), Y(m["y"])
-        o.append(f"<circle cx='{x:.1f}' cy='{y:.1f}' r='5' fill='{m['color']}' stroke='#fff' stroke-width='2'>"
-                 f"<title>{html.escape(m['texto'])}</title></circle>")
-    o.append(f"<line class='cross' x1='0' x2='0' y1='{mt}' y2='{H - mb}' visibility='hidden'/>")
-    o.append("</svg>")
-    meta = {"x0": ml, "x1": W - mr, "W": W, "xs": [round(X(f.value), 1) for f in fechas], "f": [f"{f:%d/%m/%Y}" for f in fechas], "s": datos_js,
-            "fmt": "btc" if fmt_y is _fbtc else ("mvrv" if fmt_y is _fmvrv else "usd")}
-    return "".join(o) + f"<script type='application/json' data-for='{cid}'>{json.dumps(meta)}</script>"
+            fmt_y=None, escalon=False, cid="g", dias=None, grupo=None) -> str:
+    """Gráfico de líneas: se dibuja en el navegador (SVG al ancho real del contenedor, trazo y letra fijos)."""
+    fmt = "btc" if fmt_y is _fbtc else ("mvrv" if fmt_y is _fmvrv else "usd")
+    spec = {
+        "id": cid, "h": alto, "log": log, "step": escalon, "fmt": fmt, "dias": dias, "grupo": grupo or cid,
+        "t": [int(f.value // 10**6) for f in fechas],
+        "s": [{"n": x["nombre"], "c": x["color"],
+               "v": [None if v is None or (isinstance(v, float) and math.isnan(v)) else round(float(v), 6)
+                     for v in x["valores"]]} for x in series],
+        "hl": [{"y": y, "n": n, "c": c} for y, n, c in lineas_h],
+        "mk": [{"t": int(pd.Timestamp(m["fecha"]).value // 10**6), "y": m["y"], "c": m["color"], "txt": m["texto"]}
+               for m in marcas],
+    }
+    return (f"<div class='chart' id='{cid}' style='height:{alto}px'></div>"
+            f"<script type='application/json' class='spec'>{json.dumps(spec, separators=(',', ':'))}</script>")
 
 
 def _fbtc(v):
@@ -178,21 +130,31 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     else:
         dist = (f"El MVRV tiene que subir <b>{hacia_venta:.0%}</b> para la zona de venta "
                 f"o bajar <b>{-hacia_recompra:.0%}</b> para la de recompra.")
-    pos = min(1, max(0, ind.meses_halving / 48))
-    barra = (f"<div class='bar'><div class='win' style='left:{a / 48:.1%};width:{(b - a) / 48:.1%}'></div>"
-             f"<div class='now' style='left:{pos:.1%}'></div></div>"
-             f"<div class='barl'><span>halving</span><span>ventana de venta {a}–{b} meses</span><span>48 meses</span></div>")
+    hv = halvings(cfg)
+    ep = epoca(pd.Timestamp(hoy), cfg)
+    h0, h1 = hv[ep], hv[min(ep + 1, len(hv) - 1)]
+    total = max(1.0, (h1 - h0).days / 30.44)
+    pasado = (pd.Timestamp(hoy) - h0).days / 30.44
+    falta = max(0.0, total - pasado)
+    fmes = lambda d: f"{MESES[d.month - 1]} {d.year}"
+    pos = min(1, max(0, pasado / total))
+    barra = (f"<div class='ciclo'><div class='cl'><span><b>Halving {fmes(h0)}</b><br>hace {fm(pasado, 1)} meses</span>"
+             f"<span class='r'><b>Próximo halving ≈ {fmes(h1)}</b><br>faltan {fm(falta, 1)} meses</span></div>"
+             f"<div class='bar'><div class='done' style='width:{pos:.1%}'></div>"
+             f"<div class='win' style='left:{a / total:.1%};width:{(b - a) / total:.1%}' title='Ventana de venta'></div>"
+             f"<div class='now' style='left:{pos:.1%}'><span>hoy</span></div></div>"
+             f"<div class='barl'><span style='left:{(a + b) / 2 / total:.1%}'>ventana de venta (meses {a}–{b})</span></div></div>")
     mercado = (f"<div class='card'><h2>Mercado hoy</h2>"
                f"<div class='kv'><div><span>BTC</span><b>USD {fm(precio)}</b></div>"
                f"<div><span>MVRV</span><b>{fm(ind.mvrv, 2)}</b></div>"
                f"<div><span>Vende con MVRV ≥</span><b>{fm(ind.venta, 2)}</b></div>"
                f"<div><span>Recompra con MVRV &lt;</span><b>{fm(ind.recompra, 2)}</b></div></div>"
                f"<p class='fase'>{e(fase(ind, cfg, estado))}</p><p>{dist}</p>"
-               f"<p class='mut'>Meses desde el halving: <b>{fm(ind.meses_halving, 1)}</b></p>{barra}"
+               f"<h3>Ciclo de halving</h3>{barra}"
                f"<h3>Condiciones de venta</h3><ul class='conds'>{filas_c}</ul></div>")
 
     # ---- gráficos
-    d2 = df[df.index >= pd.Timestamp(hoy) - pd.Timedelta(days=730)].dropna()
+    d2 = df[df.index >= pd.Timestamp(hoy) - pd.Timedelta(days=1830)].dropna()  # 5 años; se ven 2 por defecto
     fechas = list(d2.index)
     marcas = [{"fecha": h["fecha"], "y": h["precio"], "color": COL[h["tipo"]],
                "texto": f"{h['fecha']}: {NOMBRE[h['tipo']]} USD {fm(h['usd'])}"
@@ -202,10 +164,10 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     ley = "".join(f"<span><i style='background:{COL[t]}'></i>{NOMBRE[t]}</span>" for t in COL
                   if COL[t] in tipos)
     g_precio = grafico([{"nombre": "Precio", "valores": list(d2["precio"]), "color": "#191919"}], fechas, 230, True,
-                       marcas=marcas, fmt_y=_fusd, cid="gp")
+                       marcas=marcas, fmt_y=_fusd, cid="gp", dias=730, grupo="mkt")
     g_mvrv = grafico([{"nombre": "MVRV", "valores": list(d2["mvrv"]), "color": "#191919"}], fechas, 170,
                      lineas_h=[(ind.venta, "vende", "#f47230"), (ind.recompra, "recompra", "#00b894")],
-                     fmt_y=_fmvrv, cid="gm")
+                     fmt_y=_fmvrv, cid="gm", dias=730, grupo="mkt")
     g_tenencia = ""
     if ops:
         fh = sorted({pd.Timestamp(h["fecha"]) for h in ops} | {pd.Timestamp(hoy)})
@@ -247,9 +209,10 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
         f"<td class='n'>{fm(h['precio']) if h['precio'] else ''}</td>"
         f"<td class='mut'>{e(h['origen'])}</td><td class='n'>{fm(h['btc_total'], 6)}</td></tr>"
         for h in reversed(hist[-200:]))
-    pasos = (f"<div class='card'><h2>Pendientes de confirmar</h2>"
-             + (f"<table>{t_pend}</table>" if t_pend else "<p class='mut'>Nada pendiente.</p>") + "</div>"
-             f"<div class='card'><h2>Pasos ejecutados</h2>"
+    pendientes = (f"<div class='card'><h2>Pendientes de confirmar</h2>"
+                  + (f"<div class='scroll'><table>{t_pend}</table></div>" if t_pend else "<p class='mut'>Nada pendiente.</p>")
+                  + "</div>")
+    pasos = (f"<div class='card'><h2>Pasos ejecutados</h2>"
              + ("<div class='scroll'><table><thead><tr><th>Fecha</th><th>Paso</th><th class='n'>USD</th>"
                 "<th class='n'>BTC</th><th class='n'>Precio</th><th>Origen</th><th class='n'>BTC total</th></tr></thead>"
                 f"<tbody>{t_pasos}</tbody></table></div>"
@@ -261,78 +224,210 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     return PLANTILLA.format(
         fecha=f"{hoy:%d/%m/%Y}", dato=f"{ind.fecha_dato:%d/%m/%Y}", tiles=tiles, mercado=mercado,
         g_precio=g_precio, g_mvrv=g_mvrv, ley=ley or "<span class='mut'>Los puntos son tus operaciones.</span>",
-        g_tenencia=g_tenencia, pasos=pasos, sim=sim.replace("</", "<\\/"))
+        g_tenencia=g_tenencia or "<div class='card'><h2>Tus BTC en el tiempo</h2><p class='mut'>Aparece cuando haya pasos registrados.</p></div>",
+        pendientes=pendientes, pasos=pasos, sim=sim.replace("</", "<\\/")).replace("/*GRAFICOS*/", JS_GRAFICOS)
 
 
 PLANTILLA = """<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Panel estrategia BTC</title>
 <style>
-:root{{--bg:#f3f4f6;--s:#fff;--t:#191919;--t2:#666;--line:#e5e7eb;--acc:#f7931a}}
-*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--t);font:15px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif}}
-header{{background:#111827;color:#fff;padding:16px 18px}}header small{{color:var(--acc);font-weight:700;letter-spacing:.5px}}
-header h1{{margin:4px 0 0;font-size:20px;font-weight:600}}header p{{margin:2px 0 0;color:#aab;font-size:13px}}
-nav{{display:flex;gap:6px;padding:10px 12px 0;max-width:980px;margin:0 auto}}
-nav button{{flex:1;border:0;padding:10px;border-radius:10px 10px 0 0;background:#e5e7eb;font:600 15px inherit;color:var(--t2);cursor:pointer}}
+:root{{--bg:#f3f4f6;--s:#fff;--t:#191919;--t2:#666;--line:#e5e7eb;--acc:#f7931a;--blue:#257de0;--sell:#f47230;--buy:#00b894}}
+*{{box-sizing:border-box;min-width:0}}
+body{{margin:0;background:var(--bg);color:var(--t);font:15px/1.45 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}}
+.in{{max-width:1480px;margin:0 auto;padding:0 clamp(10px,2vw,28px)}}
+header{{background:#111827;color:#fff}}header .in{{padding-top:14px;padding-bottom:14px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px}}
+header small{{color:var(--acc);font-weight:700;letter-spacing:.5px;width:100%}}
+header h1{{margin:0;font-size:20px;font-weight:600}}header p{{margin:0;color:#aab;font-size:13px}}
+nav{{display:flex;gap:6px;padding-top:10px}}
+nav button{{flex:0 1 220px;border:0;padding:10px 14px;border-radius:10px 10px 0 0;background:#e5e7eb;font:600 15px inherit;color:var(--t2);cursor:pointer}}
 nav button.on{{background:var(--s);color:var(--t)}}
-main{{max-width:980px;margin:0 auto;padding:0 12px 24px}}
 .tab{{display:none}}.tab.on{{display:block}}
-.tiles{{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;background:var(--s);padding:12px;border-radius:0 0 12px 12px}}
+.tiles{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;background:var(--s);padding:12px;border-radius:0 12px 12px 12px}}
 .tile{{border:1px solid var(--line);border-radius:10px;padding:10px 12px}}.tt{{font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.5px}}
-.tv{{font-size:19px;font-weight:700;margin:2px 0}}.ts{{font-size:13px;color:var(--t2)}}
-.card{{background:var(--s);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-top:12px;position:relative}}
-h2{{font-size:17px;margin:0 0 8px}}h3{{font-size:14px;margin:14px 0 6px}}
-.kv{{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}}.kv div{{background:#f9fafb;border-radius:8px;padding:8px 10px}}
-.kv span{{display:block;font-size:12px;color:var(--t2)}}.kv b{{font-size:18px}}
+.tv{{font-size:clamp(18px,1.6vw,24px);font-weight:700;margin:2px 0;font-variant-numeric:tabular-nums}}.ts{{font-size:13px;color:var(--t2)}}
+.g2{{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:12px;margin-top:12px;align-items:start}}
+.col{{display:grid;gap:12px}}
+.card{{background:var(--s);border:1px solid var(--line);border-radius:12px;padding:14px 16px;position:relative}}
+.g2>.card,.col>.card{{margin:0}}.solo{{margin-top:12px}}
+h2{{font-size:17px;margin:0 0 8px}}h3{{font-size:14px;margin:16px 0 6px}}
+.kv{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}.kv div{{background:#f9fafb;border-radius:8px;padding:8px 10px}}
+.kv span{{display:block;font-size:12px;color:var(--t2)}}.kv b{{font-size:18px;font-variant-numeric:tabular-nums}}
 .fase{{background:#fff7e6;color:#7a4b00;border-radius:8px;padding:8px 10px}}.mut{{color:var(--t2)}}
-.bar{{position:relative;height:10px;background:#e5e7eb;border-radius:5px;margin:6px 0 2px}}.win{{position:absolute;top:0;bottom:0;background:#fcd9c4;border-radius:5px}}
-.now{{position:absolute;top:-4px;width:4px;height:18px;margin-left:-2px;background:#191919;border-radius:2px}}
-.barl{{display:flex;justify-content:space-between;font-size:11px;color:var(--t2)}}
-.conds{{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px}}
+.cl{{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--t2)}}.cl b{{color:var(--t)}}.cl .r{{text-align:right}}
+.bar{{position:relative;height:12px;background:#e5e7eb;border-radius:6px;margin:10px 0 4px}}
+.done{{position:absolute;left:0;top:0;bottom:0;background:#cfd8e3;border-radius:6px}}
+.win{{position:absolute;top:0;bottom:0;background:rgba(244,114,48,.35);border-radius:4px}}
+.now{{position:absolute;top:-5px;width:4px;height:22px;margin-left:-2px;background:#191919;border-radius:2px}}
+.now span{{position:absolute;top:-17px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:700}}
+.barl{{position:relative;height:16px;font-size:11px;color:var(--sell)}}.barl span{{position:absolute;transform:translateX(-50%);white-space:nowrap}}
+.conds{{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}}
 .conds li{{background:#f9fafb;border-radius:8px;padding:8px 10px;font-size:14px}}.conds span{{color:var(--t2);font-size:13px}}
-.chart{{width:100%;height:auto;display:block}}.grid{{stroke:#eee}}.ax{{font-size:10px;fill:#777}}.lb{{font-size:11px;fill:#444}}
-.cross{{stroke:#999;stroke-width:1}}
+.chart{{position:relative;width:100%}}.chart svg{{display:block;width:100%;height:100%;overflow:visible}}
+.chart .ax{{font-size:11px;fill:#888}}.chart .lb{{font-size:11px;fill:#444}}.chart .grid{{stroke:#eef0f3}}
 .ley{{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--t2);margin-bottom:4px}}.ley i,.dot{{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}}
+.tb{{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0 0 6px}}
+.tb button{{border:1px solid var(--line);background:#fff;border-radius:6px;padding:3px 8px;font:600 12px inherit;color:var(--t2);cursor:pointer}}
+.tb button.on{{background:#191919;border-color:#191919;color:#fff}}.tb .rs{{margin-left:auto}}
+.tb .ym{{display:inline-flex;gap:4px;margin-left:6px}}.tb input{{width:76px;border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:12px inherit}}
+.chart svg{{touch-action:pan-y;cursor:grab}}.chart svg:active{{cursor:grabbing}}.chart .eje{{cursor:ns-resize}}
+.ayuda{{font-size:12px;color:var(--t2);margin:4px 0 0}}
 .tip{{position:absolute;pointer-events:none;background:#111827;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;white-space:nowrap;display:none;z-index:5}}
-table{{width:100%;border-collapse:collapse;font-size:14px}}td,th{{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left}}
-th{{font-size:12px;color:var(--t2);font-weight:600}}td{{white-space:nowrap}}.scroll:not(.todo) tbody tr:nth-child(n+11){{display:none}}
-.mas{{margin-top:8px;border:0;background:#e5e7eb;border-radius:8px;padding:8px 12px;font:600 14px inherit;cursor:pointer}}.n{{text-align:right;font-variant-numeric:tabular-nums}}.scroll{{overflow-x:auto}}
-iframe{{width:100%;height:1500px;border:0;background:var(--s);border-radius:0 0 12px 12px}}
-footer{{text-align:center;color:var(--t2);font-size:12px;margin-top:14px}}
+table{{width:100%;border-collapse:collapse;font-size:14px}}td,th{{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}}
+th{{font-size:12px;color:var(--t2);font-weight:600}}.n{{text-align:right;font-variant-numeric:tabular-nums}}.scroll{{overflow-x:auto}}
+.scroll:not(.todo) tbody tr:nth-child(n+11){{display:none}}
+.mas{{margin-top:8px;border:0;background:#e5e7eb;border-radius:8px;padding:8px 12px;font:600 14px inherit;cursor:pointer}}
+iframe{{width:100%;height:1600px;border:0;display:block;background:var(--bg)}}
+footer{{text-align:center;color:var(--t2);font-size:12px;margin:14px 0 24px}}
+@media(max-width:1100px){{.g2{{grid-template-columns:minmax(0,1fr)}}}}
+@media(max-width:820px){{.tiles{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}
+@media(max-width:520px){{.conds{{grid-template-columns:minmax(0,1fr)}}.tv{{font-size:18px}}nav button{{flex:1}}}}
 </style></head><body>
-<header><small>₿ ESTRATEGIA BTC POR ZONAS</small><h1>Panel al {fecha}</h1><p>Datos de mercado al {dato}</p></header>
-<nav><button class="on" data-t="r">Resumen</button><button data-t="s">Simulador</button></nav>
+<header><div class="in"><small>₿ ESTRATEGIA BTC POR ZONAS</small><h1>Panel al {fecha}</h1><p>Datos de mercado al {dato}</p></div></header>
+<div class="in"><nav><button class="on" data-t="r">Resumen</button><button data-t="s">Simulador</button></nav></div>
 <main>
-<section class="tab on" id="t-r">
+<section class="tab on" id="t-r"><div class="in">
 <div class="tiles">{tiles}</div>
-{mercado}
-<div class="card"><h2>Precio (2 años) y tus operaciones</h2><div class="ley">{ley}</div>{g_precio}</div>
-<div class="card"><h2>MVRV y umbrales del ciclo</h2>{g_mvrv}</div>
-{g_tenencia}
-{pasos}
+<div class="g2">{mercado}
+<div class="col">
+<div class="card"><h2>Precio y tus operaciones</h2><div class="ley">{ley}</div>{g_precio}</div>
+<div class="card"><h2>MVRV y umbrales del ciclo</h2>{g_mvrv}<p class="ayuda"><b>Mouse:</b> rueda = zoom de fechas · Shift+rueda o rueda sobre el eje = zoom de precio · arrastrar = mover · arrastrar sobre el eje = estirar la escala · doble clic = volver. <b>Dedos:</b> arrastrar = mover fechas · pellizco horizontal = fechas · pellizco vertical = precio · doble toque = volver. Precio y MVRV se mueven juntos.</p></div>
+</div></div>
+<div class="g2"><div class="col">{pendientes}</div><div class="col">{g_tenencia}</div></div>
+<div class="solo">{pasos}</div>
 <footer>La app avisa; la decisión y la operación son tuyas. No es asesoramiento financiero.</footer>
-</section>
+</div></section>
 <section class="tab" id="t-s"><iframe id="sim" title="Simulador"></iframe></section>
 </main>
 <script>
 const SIM={sim};
+const sim=document.getElementById('sim');
+function ajustar(){{try{{const d=sim.contentDocument;if(d&&d.body)sim.style.height=Math.max(600,d.documentElement.scrollHeight)+'px'}}catch(e){{}}}}
+sim.addEventListener('load',()=>{{ajustar();try{{new ResizeObserver(ajustar).observe(sim.contentDocument.body)}}catch(e){{setInterval(ajustar,1000)}}}});
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{{
  document.querySelectorAll('nav button,.tab').forEach(x=>x.classList.remove('on'));
  b.classList.add('on');document.getElementById('t-'+b.dataset.t).classList.add('on');
- const f=document.getElementById('sim');if(b.dataset.t==='s'&&!f.srcdoc)f.srcdoc=SIM;}});
-const nf=(v,d)=>v==null?'—':v.toLocaleString('es-AR',{{minimumFractionDigits:d,maximumFractionDigits:d}});
-document.querySelectorAll('script[data-for]').forEach(s=>{{
- const M=JSON.parse(s.textContent),svg=document.getElementById(s.dataset.for),card=svg.parentNode,
-  cr=svg.querySelector('.cross'),tip=document.createElement('div');tip.className='tip';card.appendChild(tip);
- const d=M.fmt==='btc'?6:M.fmt==='mvrv'?2:0,pre=M.fmt==='usd'?'USD ':'';
- const mv=ev=>{{const r=svg.getBoundingClientRect(),x=(ev.clientX-r.left)*M.W/r.width;
-  if(x<M.x0||x>M.x1){{cr.setAttribute('visibility','hidden');tip.style.display='none';return}}
-  let i=0;for(let k=1;k<M.xs.length;k++)if(Math.abs(M.xs[k]-x)<Math.abs(M.xs[i]-x))i=k;
-  const px=M.xs[i];cr.setAttribute('x1',px);cr.setAttribute('x2',px);cr.setAttribute('visibility','visible');
-  tip.innerHTML='<b>'+M.f[i]+'</b>'+M.s.map(z=>'<br>'+z.n+': '+pre+nf(z.v[i],d)).join('');
-  const cb=card.getBoundingClientRect();tip.style.display='block';
-  let L=ev.clientX-cb.left+12;if(L+tip.offsetWidth>cb.width)L=ev.clientX-cb.left-tip.offsetWidth-12;
-  tip.style.left=L+'px';tip.style.top=(ev.clientY-cb.top-10)+'px';}};
- svg.addEventListener('pointermove',mv);svg.addEventListener('pointerleave',()=>{{cr.setAttribute('visibility','hidden');tip.style.display='none'}});
-}});
+ if(b.dataset.t==='s'&&!sim.srcdoc)sim.srcdoc=SIM;}});
+/*GRAFICOS*/
 </script></body></html>"""
+
+
+JS_GRAFICOS = r"""
+const MES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'],DIA=864e5;
+const nf=(v,d)=>v==null||!isFinite(v)?'—':v.toLocaleString('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const fy={usd:v=>v>=1e6?nf(v/1e6,2)+'M':v>=1000?nf(v/1000,v<1e4?1:0)+'k':nf(v,0),btc:v=>nf(v,3),mvrv:v=>nf(v,2)};
+const fd=t=>{const d=new Date(t);return d.getDate()+'/'+(d.getMonth()+1)+'/'+d.getFullYear()};
+const SPECS=[...document.querySelectorAll('script.spec')].map(s=>JSON.parse(s.textContent));
+const XR={},YV={};   // rango de fechas por grupo (precio y MVRV van juntos) y escala Y por gráfico
+const RANGOS=[['3M',91],['6M',182],['1A',365],['2A',730],['5A',1830]];
+function inicio(S){const t0=S.t[0],t1=S.t[S.t.length-1];return{a:S.dias?Math.max(t0,t1-S.dias*DIA):t0,b:t1}}
+function barra(S){
+  const box=document.getElementById(S.id);if(box.previousElementSibling&&box.previousElementSibling.classList.contains('tb'))return;
+  const tb=document.createElement('div');tb.className='tb';
+  const span=(S.t[S.t.length-1]-S.t[0])/DIA;
+  let h=RANGOS.filter(r=>r[1]<span*1.05).map(r=>`<button data-d="${r[1]}">${r[0]}</button>`).join('')+'<button data-d="all">Todo</button>';
+  if(S.fmt==='usd')h+=`<button class="lg">${S.log?'Escala: log':'Escala: lineal'}</button>`;
+  h+=`<span class="ym"><input type="number" class="ymin" placeholder="Y mín" step="any"><input type="number" class="ymax" placeholder="Y máx" step="any"></span><button class="rs" title="Volver a la vista inicial">↺</button>`;
+  tb.innerHTML=h;box.parentNode.insertBefore(tb,box);
+  tb.onclick=ev=>{const b=ev.target.closest('button');if(!b)return;const g=S.grupo,t1=S.t[S.t.length-1];
+    if(b.dataset.d){XR[g]={a:b.dataset.d==='all'?S.t[0]:Math.max(S.t[0],t1-b.dataset.d*DIA),b:t1}}
+    else if(b.classList.contains('lg')){YV[S.id].log=!YV[S.id].log;b.textContent=YV[S.id].log?'Escala: log':'Escala: lineal'}
+    else if(b.classList.contains('rs')){XR[g]=inicio(S);YV[S.id]={log:S.log,min:null,max:null};tb.querySelector('.ymin').value='';tb.querySelector('.ymax').value='';const l=tb.querySelector('.lg');if(l)l.textContent=S.log?'Escala: log':'Escala: lineal'}
+    marcar(g);redibujar(g)};
+  tb.querySelectorAll('input').forEach(i=>i.oninput=()=>{const v=parseFloat(i.value);YV[S.id][i.classList.contains('ymin')?'min':'max']=isNaN(v)?null:v;dibujar(S)});
+}
+function marcar(g){SPECS.filter(S=>S.grupo===g).forEach(S=>{const box=document.getElementById(S.id),tb=box.previousElementSibling;if(!tb)return;
+  const r=XR[g],t1=S.t[S.t.length-1],d=Math.round((r.b-r.a)/DIA);
+  tb.querySelectorAll('[data-d]').forEach(b=>b.classList.toggle('on',Math.abs(r.b-t1)<2*DIA&&(b.dataset.d==='all'?Math.abs(r.a-S.t[0])<2*DIA:Math.abs(d-b.dataset.d)<3)))})}
+const redibujar=g=>SPECS.filter(S=>S.grupo===g).forEach(dibujar);
+function dibujar(S){
+  const box=document.getElementById(S.id);const W=box.clientWidth,H=S.h;if(W<50)return;
+  const ml=W<480?42:54,mr=W<480?64:84,mt=12,mb=22,pw=W-ml-mr;
+  const R=XR[S.grupo],Yv=YV[S.id],log=Yv.log;
+  let i0=0,i1=S.t.length-1;while(i0<i1&&S.t[i0+1]<R.a)i0++;while(i1>i0&&S.t[i1-1]>R.b)i1--;
+  const vis=[];S.s.forEach(z=>{for(let i=i0;i<=i1;i++)if(z.v[i]!=null&&S.t[i]>=R.a&&S.t[i]<=R.b)vis.push(z.v[i])});
+  S.mk.forEach(m=>{if(m.t>=R.a&&m.t<=R.b)vis.push(m.y)});
+  let lo=vis.length?Math.min(...vis):0,hi=vis.length?Math.max(...vis):1;
+  if(S.hl.length&&!S.log)S.hl.forEach(l=>{lo=Math.min(lo,l.y);hi=Math.max(hi,l.y)});
+  if(log){lo=Math.max(lo*.94,1e-6);hi*=1.06}else{const p=(hi-lo)*.08||Math.abs(hi)*.05||1;lo=lo>=0?Math.max(0,lo-p):lo-p;hi+=p}
+  if(Yv.min!=null)lo=log?Math.max(Yv.min,1e-6):Yv.min;if(Yv.max!=null)hi=Yv.max;if(hi<=lo)hi=lo*1.1+1e-6;
+  S._lo=lo;S._hi=hi;const ph=H-mb-mt;
+  const X=t=>ml+(t-R.a)/((R.b-R.a)||1)*pw;
+  const Y=v=>log?H-mb-(Math.log(Math.max(v,1e-9))-Math.log(lo))/(Math.log(hi)-Math.log(lo))*(H-mb-mt):H-mb-(v-lo)/((hi-lo)||1)*(H-mb-mt);
+  let o=`<defs><clipPath id="c-${S.id}"><rect x="${ml}" y="${mt-4}" width="${pw}" height="${H-mb-mt+8}"/></clipPath></defs>`,tk=[];
+  if(log){for(let e=-2;e<9;e++)for(const k of [1,2,5]){const v=k*10**e;if(v>=lo&&v<=hi)tk.push(v)}if(tk.length<3){tk=[];const n=4;for(let i=0;i<=n;i++)tk.push(Math.exp(Math.log(lo)+(Math.log(hi)-Math.log(lo))*i/n))}}
+  else{let st=10**Math.floor(Math.log10((hi-lo)/4||1));st*=[1,2,2.5,5,10].find(k=>(hi-lo)/(st*k)<=5);for(let v=Math.ceil(lo/st)*st;v<=hi+1e-9;v+=st)tk.push(v)}
+  tk.forEach(v=>{o+=`<line class="grid" x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${ml-6}" y="${Y(v)+4}" text-anchor="end">${fy[S.fmt](v)}</text>`});
+  const dias=(R.b-R.a)/DIA,cada=Math.max(1,Math.floor(pw/72));
+  let paso=dias/cada;
+  if(paso<20){const st=paso<3?1:paso<8?7:14;for(let t=Math.ceil(R.a/DIA/st)*st*DIA;t<=R.b;t+=st*DIA){const d=new Date(t);o+=`<text class="ax" x="${X(t)}" y="${H-6}" text-anchor="middle">${d.getDate()} ${MES[d.getMonth()]}</text>`}}
+  else{const m=Math.max(1,Math.round(paso/30.4)),sal=[1,2,3,6,12,24].find(k=>k>=m)||24;const d0=new Date(R.a);
+    for(let d=new Date(d0.getFullYear(),d0.getMonth()+1,1);d.getTime()<=R.b;d=new Date(d.getFullYear(),d.getMonth()+1,1))
+      if(d.getMonth()%sal===0)o+=`<text class="ax" x="${X(d.getTime())}" y="${H-6}" text-anchor="middle">${MES[d.getMonth()]} ${String(d.getFullYear()).slice(2)}</text>`}
+  S.hl.forEach(l=>{if(l.y<lo||l.y>hi)return;o+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(l.y)}" y2="${Y(l.y)}" stroke="${l.c}" stroke-width="1.2" stroke-dasharray="5 4"/><text class="lb" x="${W-mr+6}" y="${Y(l.y)+4}">${l.n} ${nf(l.y,2)}</text>`});
+  o+=`<g clip-path="url(#c-${S.id})">`;
+  S.s.forEach(z=>{let p='',prev=null;for(let i=Math.max(0,i0-1);i<=Math.min(S.t.length-1,i1+1);i++){const v=z.v[i];if(v==null)continue;const x=X(S.t[i]),y=Y(v);if(S.step&&prev!==null)p+=`${x.toFixed(1)},${prev.toFixed(1)} `;p+=`${x.toFixed(1)},${y.toFixed(1)} `;prev=y}
+    o+=`<polyline points="${p}" fill="none" stroke="${z.c}" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>`});
+  S.mk.forEach(m=>{if(m.t<R.a||m.t>R.b)return;o+=`<circle cx="${X(m.t)}" cy="${Y(m.y)}" r="4" fill="${m.c}" stroke="#fff" stroke-width="1.5"><title>${m.txt}</title></circle>`});
+  o+='</g>';
+  if(S.s.length>1)S.s.forEach(z=>{let u=null;for(let i=i1;i>=i0;i--)if(z.v[i]!=null){u=z.v[i];break}if(u!=null&&u>=lo&&u<=hi)o+=`<text class="lb" x="${W-mr+6}" y="${Y(u)+4}">${z.n}</text>`});
+  o+=`<rect class="eje" x="0" y="${mt}" width="${ml}" height="${ph}" fill="transparent"/>`;
+  o+=`<line class="cross" x1="0" x2="0" y1="${mt}" y2="${H-mb}" stroke="#999" visibility="hidden"/>`;
+  let svg=box.querySelector('svg');
+  if(!svg){box.innerHTML='<svg></svg><div class="tip"></div>';svg=box.querySelector('svg');instalar(S,box,svg)}
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('width',W);svg.setAttribute('height',H);svg.innerHTML=o;
+  S._c={R,ml,mr,pw,ph,mt,mb,W,H,log,i0,i1,X};
+}
+// El SVG se crea una sola vez por gráfico: así el arrastre y el pellizco no se cortan al redibujar.
+function instalar(S,box,svg){
+  const tip=box.querySelector('.tip'),dec=S.fmt==='btc'?6:S.fmt==='mvrv'?2:0,pre=S.fmt==='usd'?'USD ':'';
+  const C=()=>S._c,cross=()=>svg.querySelector('.cross');
+  const ocultar=()=>{const c=cross();if(c)c.setAttribute('visibility','hidden');tip.style.display='none'};
+  const mostrar=(x,yy)=>{const c=C();if(x<c.ml||x>c.W-c.mr)return ocultar();const t=c.R.a+(x-c.ml)/c.pw*(c.R.b-c.R.a);let i=c.i0,b=1e18;
+    for(let k=Math.max(0,c.i0-1);k<=Math.min(S.t.length-1,c.i1+1);k++){const dx=Math.abs(S.t[k]-t);if(dx<b){b=dx;i=k}}
+    const cr=cross();cr.setAttribute('x1',c.X(S.t[i]));cr.setAttribute('x2',c.X(S.t[i]));cr.setAttribute('visibility','visible');
+    tip.innerHTML='<b>'+fd(S.t[i])+'</b>'+S.s.map(z=>'<br>'+z.n+': '+pre+nf(z.v[i],dec)).join('');tip.style.display='block';
+    let L=x+12;if(L+tip.offsetWidth>c.W)L=x-tip.offsetWidth-12;tip.style.left=L+'px';tip.style.top=Math.max(0,yy-30)+'px'};
+  // Interacción (mouse y dedos):
+  //  · rueda: zoom de fechas · Shift+rueda o rueda sobre el eje de precios: zoom de precio
+  //  · arrastrar: mover fechas (con mouse también el precio) · arrastrar sobre el eje: estirar la escala
+  //  · pellizco: horizontal = fechas, vertical = precio · doble clic / doble toque: volver
+  const lim=(a,b)=>{const t0=S.t[0],t1=S.t[S.t.length-1],min=14*DIA;let w=Math.max(min,Math.min(b-a,t1-t0));if(a<t0){a=t0}if(a+w>t1){a=t1-w}return{a,b:a+w}};
+  const aplicar=r=>{XR[S.grupo]=r;marcar(S.grupo);redibujar(S.grupo)};
+  const T=v=>C().log?Math.log(Math.max(v,1e-9)):v,Ti=u=>C().log?Math.exp(u):u;
+  const tbInputs=(l0,h0)=>{const tb=box.previousElementSibling;if(!tb||!tb.classList.contains('tb'))return;
+    const d=S.fmt==='usd'?0:S.fmt==='btc'?4:2;tb.querySelector('.ymin').value=l0==null?'':+l0.toFixed(d);tb.querySelector('.ymax').value=h0==null?'':+h0.toFixed(d)};
+  const fijarY=(l0,h0)=>{if(!(h0>l0))return;YV[S.id].min=l0;YV[S.id].max=h0;tbInputs(l0,h0);dibujar(S)};
+  const zoomY=(f,yPx,l0,h0)=>{const c=C(),a0=T(l0),b0=T(h0),m=a0+(c.H-c.mb-yPx)/c.ph*(b0-a0);fijarY(Ti(m-(m-a0)*f),Ti(m+(b0-m)*f))};
+  const panY=(dy,l0,h0)=>{const c=C(),a0=T(l0),b0=T(h0),d=dy/c.ph*(b0-a0);fijarY(Ti(a0+d),Ti(b0+d))};
+  const volver=()=>{YV[S.id].min=YV[S.id].max=null;tbInputs(null,null);aplicar(inicio(S))};
+  svg.addEventListener('wheel',ev=>{ev.preventDefault();const c=C(),r=svg.getBoundingClientRect(),x=ev.clientX-r.left,y=ev.clientY-r.top,f=ev.deltaY>0?1.25:0.8;
+    if(ev.shiftKey||x<c.ml){zoomY(f,Math.min(Math.max(y,c.mt),c.H-c.mb),S._lo,S._hi);return}
+    const R=c.R,t=R.a+(Math.min(Math.max(x,c.ml),c.W-c.mr)-c.ml)/c.pw*(R.b-R.a);aplicar(lim(t-(t-R.a)*f,t+(R.b-t)*f))},{passive:false});
+  const pts=new Map();let ini=null,ult=0;
+  const foto=()=>{const p=[...pts.values()].map(q=>({...q}));return{R:{...XR[S.grupo]},lo:S._lo,hi:S._hi,p,eje:p.length?p[0].x<C().ml:false}};
+  svg.addEventListener('pointerdown',ev=>{const r=svg.getBoundingClientRect();svg.setPointerCapture(ev.pointerId);
+    pts.set(ev.pointerId,{x:ev.clientX-r.left,y:ev.clientY-r.top,mouse:ev.pointerType==='mouse'});ini=foto();ocultar();
+    const ahora=Date.now();if(ev.pointerType!=='mouse'&&pts.size===1&&ahora-ult<300)volver();ult=ahora});
+  svg.addEventListener('pointermove',ev=>{const c=C(),r=svg.getBoundingClientRect(),x=ev.clientX-r.left,y=ev.clientY-r.top;
+    if(!pts.has(ev.pointerId)){if(ev.pointerType==='mouse')mostrar(x,y);return}
+    const q=pts.get(ev.pointerId);q.x=x;q.y=y;const P=[...pts.values()],span=ini.R.b-ini.R.a;
+    if(P.length>=2&&ini.p.length>=2){
+      const dx0=Math.abs(ini.p[1].x-ini.p[0].x),dy0=Math.abs(ini.p[1].y-ini.p[0].y),dx1=Math.abs(P[1].x-P[0].x),dy1=Math.abs(P[1].y-P[0].y);
+      if(dx0>=dy0){const m=(ini.p[0].x+ini.p[1].x)/2,tc=ini.R.a+(m-c.ml)/c.pw*span,f=(dx0||1)/(dx1||1);aplicar(lim(tc-(tc-ini.R.a)*f,tc+(ini.R.b-tc)*f))}
+      else zoomY((dy0||1)/(dy1||1),(ini.p[0].y+ini.p[1].y)/2,ini.lo,ini.hi);
+      return}
+    const dx=P[0].x-ini.p[0].x,dy=P[0].y-ini.p[0].y;
+    if(ini.eje){zoomY(Math.exp(dy/120),(c.mt+c.H-c.mb)/2,ini.lo,ini.hi);return}
+    if(Math.abs(dx)>2)aplicar(lim(ini.R.a-dx/c.pw*span,ini.R.b-dx/c.pw*span));
+    if(P[0].mouse&&Math.abs(dy)>2)panY(dy,ini.lo,ini.hi)});
+  const fin=ev=>{pts.delete(ev.pointerId);ini=foto()};
+  svg.addEventListener('pointerup',fin);svg.addEventListener('pointercancel',fin);
+  svg.addEventListener('pointerleave',ev=>{if(ev.pointerType==='mouse')ocultar()});
+  svg.addEventListener('dblclick',volver);
+}
+SPECS.forEach(S=>{if(!XR[S.grupo])XR[S.grupo]=inicio(S);YV[S.id]={log:S.log,min:null,max:null};barra(S)});
+[...new Set(SPECS.map(S=>S.grupo))].forEach(marcar);
+const todo=()=>SPECS.forEach(dibujar);todo();
+let rt;window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(todo,120)});
+"""

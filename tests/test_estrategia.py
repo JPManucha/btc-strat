@@ -14,9 +14,12 @@ from estrategia.reglas import (Indicadores, aplicar, condiciones_techo, evaluar_
                                evaluar_semana, indicadores, umbrales)
 
 RAIZ = Path(__file__).resolve().parent.parent
-CFG = yaml.safe_load((RAIZ / "config.yml").read_text("utf-8"))
+# Config y estado fijos de prueba: no dependen de lo que tengas en config.yml / estado.json del repo
+CFG = yaml.safe_load((RAIZ / "tests" / "config_prueba.yml").read_text("utf-8"))
 DF = leer_csv(str(RAIZ / "tests" / "btc_2015_2026.csv"))
-ESTADO0 = json.loads((RAIZ / "estado.json").read_text("utf-8"))
+ESTADO0 = {"btc": 0.0, "usdc": 0.0, "btc_maximo": 0.0, "deuda_adelanto_usd": 0.0, "aportado_usd": 0.0,
+           "ultimo_mensual": "", "ultima_semanal": "", "ultima_alerta_prestamo": "", "telegram_offset": 0,
+           "epocas_cerradas": {}, "ventas_ciclo_actual": 0}
 
 
 def cfg(**cambios):
@@ -152,6 +155,7 @@ def reproducir(desde, hasta, aporte):
     return e["btc"] + e["usdc"] / p
 
 
+@pytest.mark.integracion
 @pytest.mark.parametrize("desde,hasta,esperado", [
     ("2023-01-01", "2026-05-23", 1.3332),   # backtest: 17 ventas en 2025, sin recompras todavía
     ("2019-01-01", "2022-12-31", 6.8627),   # backtest: ventas en 2021 y recompras en 2022
@@ -167,6 +171,7 @@ def _con_confirmacion():
     return c
 
 
+@pytest.mark.integracion
 def test_accion_queda_pendiente_y_no_se_aplica_hasta_confirmar():
     c, e = _con_confirmacion(), estado(btc=0.5, btc_maximo=0.5, ultima_semanal="2022-W27")
     salidas = revisar(dt.date(2022, 7, 5), DF[DF.index < "2022-07-05"], 20000, e, c, {"mensual"})
@@ -176,6 +181,7 @@ def test_accion_queda_pendiente_y_no_se_aplica_hasta_confirmar():
     assert "Registrado" in r and e["btc"] == pytest.approx(0.55) and not e["pendientes"]
 
 
+@pytest.mark.integracion
 def test_recuerda_cada_dia_y_vence():
     c, e = _con_confirmacion(), estado(btc=0.5, btc_maximo=0.5, ultima_semanal="2022-W27")
     d = DF[DF.index < "2022-07-05"]
@@ -202,6 +208,7 @@ def test_confirmar_con_otro_monto_y_descartar():
     assert "No te la vuelvo" in comandos.procesar("/no C250405", e) and e["btc"] == pytest.approx(0.971)
 
 
+@pytest.mark.integracion
 def test_mail_y_telegram_tienen_botones():
     c, e = _con_confirmacion(), estado(btc=0.5, btc_maximo=0.5, ultima_semanal="2022-W27")
     salidas = revisar(dt.date(2022, 7, 5), DF[DF.index < "2022-07-05"], 20000, e, c, {"mensual"})
@@ -211,6 +218,7 @@ def test_mail_y_telegram_tienen_botones():
     assert mensajes.botones(acc)[0][0]["callback_data"] == "ok:C220705"
 
 
+@pytest.mark.integracion
 def test_lee_confirmaciones_del_mail(monkeypatch):
     from email.mime.text import MIMEText
     from estrategia import notificar
@@ -246,6 +254,7 @@ def test_lee_confirmaciones_del_mail(monkeypatch):
     assert [m for m, _ in notificar.leer_confirmaciones_mail([])] == ["<1>", "<4>"]
 
 
+@pytest.mark.integracion
 def test_panel_con_historial_y_simulador():
     from estrategia import panel
     c, e = cfg(), estado(ultima_semanal="2022-W27")
@@ -268,6 +277,7 @@ def _replay(c, desde, hasta):
     return e
 
 
+@pytest.mark.integracion
 def test_pausa_de_techo_guarda_el_aporte_despues_de_vender_y_termina_en_el_piso():
     c = cfg()
     c["pausa_aporte"]["activa"] = True
@@ -292,3 +302,18 @@ def test_sin_ventas_no_hay_pausa():
     e["ventas_ciclo_actual"] = 2
     acc = evaluar_mes(indicadores(DF, pd.Timestamp("2021-04-05"), c, e), 58000, c, e)
     assert [a.tipo for a in acc] == ["guardar"] and "Pausa de techo" in acc[0].motivo
+
+
+@pytest.mark.integracion
+def test_cli_de_punta_a_punta(tmp_path, capsys):
+    """Corre la app completa como en GitHub Actions, pero con datos locales y sin mandar nada."""
+    from estrategia.main import main
+    est = tmp_path / "estado.json"
+    est.write_text(json.dumps(estado(btc=0.62, btc_maximo=0.62, ultimo_mensual="2025-03")), "utf-8")
+    panel = tmp_path / "panel.html"
+    r = main(["--csv", str(RAIZ / "tests" / "btc_2015_2026.csv"), "--fecha", "2025-03-10", "--forzar", "semanal",
+              "--no-enviar", "--estado", str(est), "--config", str(RAIZ / "tests" / "config_prueba.yml"),
+              "--panel", str(panel)])
+    salida = capsys.readouterr().out
+    assert r == 0 and "Vender 3% de tus BTC" in salida
+    assert panel.exists() and "Pasos ejecutados" in panel.read_text("utf-8")
