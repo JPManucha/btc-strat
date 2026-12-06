@@ -65,7 +65,7 @@ def revisar(hoy: dt.date, df: pd.DataFrame, precio: float, estado: dict, cfg: di
     conf = cfg.get("confirmacion", {})
     confirmar, reemplazos = bool(conf.get("activa")), []
     mes = hoy.strftime("%Y-%m")
-    if ("mensual" in forzar or hoy.day >= cfg["dia_de_aporte"]) and estado.get("ultimo_mensual") != mes:
+    if "mensual" in forzar or (hoy.day >= cfg["dia_de_aporte"] and estado.get("ultimo_mensual") != mes):
         acc = evaluar_mes(ind, precio, cfg, estado)
         estado["ultimo_mensual"] = mes
         salidas.append((f"Aporte de {hoy:%m/%Y}", acc))
@@ -74,7 +74,7 @@ def revisar(hoy: dt.date, df: pd.DataFrame, precio: float, estado: dict, cfg: di
         elif cfg["notificaciones"].get("registro_automatico"):
             aplicar(acc, estado, cfg["aporte_mensual_usd"], hoy)
     semana = f"{hoy.isocalendar().year}-W{hoy.isocalendar().week:02d}"
-    if ("semanal" in forzar or hoy.weekday() == 0) and estado.get("ultima_semanal") != semana:
+    if "semanal" in forzar or (hoy.weekday() == 0 and estado.get("ultima_semanal") != semana):
         acc = evaluar_semana(ind, precio, cfg, estado)
         estado["ultima_semanal"] = semana
         if acc or cfg["notificaciones"].get("resumen_semanal"):
@@ -178,9 +178,12 @@ def main(argv=None) -> int:
         asunto, html_msg, texto = mensajes.armar(titulo, acciones, ind, precio, estado, cfg)
         adj = str(ruta_panel) if (ruta_panel and titulo == "Revisión semanal"
                                   and cfg["notificaciones"].get("panel_semanal", True)) else None
-        enviar(asunto, html_msg, texto,
+        usados = enviar(asunto, html_msg, texto,
                mensajes.email(titulo, acciones, ind, precio, estado, cfg, os.getenv("SMTP_USER")),
                mensajes.botones(acciones), adj)
+        if not usados:
+            print("AVISO: no hay Telegram ni mail configurados; el mensaje no se mandó. "
+                  "Revisá los secrets TELEGRAM_* y SMTP_*/EMAIL_TO.", file=sys.stderr)
         filas += [[hoy.isoformat(), x.tipo, x.titulo, round(x.usd, 2), round(x.btc, 8), round(precio), round(ind.mvrv, 3), x.motivo] for x in acciones]
     for r in respuestas:
         if r == "__ESTADO__":
