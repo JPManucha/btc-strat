@@ -222,7 +222,8 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
 
     sim = json.dumps(simulador(df, estado, cfg))
     return PLANTILLA.format(
-        fecha=f"{hoy:%d/%m/%Y}", dato=f"{ind.fecha_dato:%d/%m/%Y}", tiles=tiles, mercado=mercado,
+        fecha=f"{hoy:%d/%m/%Y}", dato=f"{ind.fecha_dato:%d/%m/%Y}",
+        h_precio=f"USD {fm(precio)}", h_mvrv=fm(ind.mvrv, 2), h_btc=f"{fm(btc, 4)} BTC", tiles=tiles, mercado=mercado,
         g_precio=g_precio, g_mvrv=g_mvrv, ley=ley or "<span class='mut'>Los puntos son tus operaciones.</span>",
         g_tenencia=g_tenencia or "<div class='card'><h2>Tus BTC en el tiempo</h2><p class='mut'>Aparece cuando haya pasos registrados.</p></div>",
         pendientes=pendientes, pasos=pasos, sim=sim.replace("</", "<\\/")).replace("/*GRAFICOS*/", JS_GRAFICOS)
@@ -231,14 +232,15 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
 PLANTILLA = """<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Panel estrategia BTC</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2732%27 fill=%27%23f7931a%27/%3E%3Ctext x=%2732%27 y=%2746%27 font-size=%2740%27 font-weight=%27700%27 text-anchor=%27middle%27 fill=%27white%27 font-family=%27Arial,sans-serif%27%3E%E2%82%BF%3C/text%3E%3C/svg%3E">
 <style>
 :root{{--bg:#f3f4f6;--s:#fff;--t:#191919;--t2:#666;--line:#e5e7eb;--acc:#f7931a;--blue:#257de0;--sell:#f47230;--buy:#00b894}}
 *{{box-sizing:border-box;min-width:0}}
 body{{margin:0;background:var(--bg);color:var(--t);font:15px/1.45 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}}
 .in{{max-width:1480px;margin:0 auto;padding:0 clamp(10px,2vw,28px)}}
-header{{background:#111827;color:#fff}}header .in{{padding-top:14px;padding-bottom:14px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px}}
-header small{{color:var(--acc);font-weight:700;letter-spacing:.5px;width:100%}}
-header h1{{margin:0;font-size:20px;font-weight:600}}header p{{margin:0;color:#aab;font-size:13px}}
+header{{background:#111827;color:#fff}}header .in{{padding-top:clamp(18px,2.6vw,32px);padding-bottom:clamp(18px,2.6vw,32px);display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}}
+header small{{color:var(--acc);font-weight:700;letter-spacing:1px;width:100%;font-size:clamp(13px,1.1vw,15px)}}.logo{{width:clamp(40px,4vw,56px);height:clamp(40px,4vw,56px);flex:none}}
+header h1{{margin:0;font-size:clamp(26px,3.2vw,40px);font-weight:700;letter-spacing:-.5px}}header p{{margin:0;color:#aab;font-size:clamp(13px,1.1vw,16px)}}.htx{{display:flex;flex-direction:column;gap:2px}}.hk{{margin-left:auto;display:flex;gap:18px;text-align:right}}.hk span{{display:block;color:#aab;font-size:12px}}.hk b{{font-size:clamp(18px,1.8vw,24px);font-variant-numeric:tabular-nums}}
 nav{{display:flex;gap:6px;padding-top:10px}}
 nav button{{flex:0 1 220px;border:0;padding:10px 14px;border-radius:10px 10px 0 0;background:#e5e7eb;font:600 15px inherit;color:var(--t2);cursor:pointer}}
 nav button.on{{background:var(--s);color:var(--t)}}
@@ -281,9 +283,13 @@ iframe{{width:100%;height:1600px;border:0;display:block;background:var(--bg)}}
 footer{{text-align:center;color:var(--t2);font-size:12px;margin:14px 0 24px}}
 @media(max-width:1100px){{.g2{{grid-template-columns:minmax(0,1fr)}}}}
 @media(max-width:820px){{.tiles{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}
+@media(max-width:700px){{.hk{{margin-left:0;width:100%;text-align:left;justify-content:space-between}}}}
 @media(max-width:520px){{.conds{{grid-template-columns:minmax(0,1fr)}}.tv{{font-size:18px}}nav button{{flex:1}}}}
 </style></head><body>
-<header><div class="in"><small>₿ ESTRATEGIA BTC POR ZONAS</small><h1>Panel al {fecha}</h1><p>Datos de mercado al {dato}</p></div></header>
+<header><div class="in"><small>ESTRATEGIA BTC POR ZONAS</small>
+<svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#f7931a"/><text x="32" y="46" font-size="40" font-weight="700" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif">₿</text></svg>
+<div class="htx"><h1>Panel al {fecha}</h1><p>Datos de mercado al {dato}</p></div>
+<div class="hk"><div><span>BTC</span><b>{h_precio}</b></div><div><span>MVRV</span><b>{h_mvrv}</b></div><div><span>Tenés</span><b>{h_btc}</b></div></div></div></header>
 <div class="in"><nav><button class="on" data-t="r">Resumen</button><button data-t="s">Simulador</button></nav></div>
 <main>
 <section class="tab on" id="t-r"><div class="in">
