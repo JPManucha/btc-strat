@@ -4,10 +4,29 @@
   "btc_maximo": 0.0,
   "deuda_adelanto_usd": 0.0,
   "aportado_usd": 0.0,
-  "ultimo_mensual": "",
-  "ultima_semanal": "",
+  "ultimo_mensual": "2026-12",
+  "ultima_semanal": "2026-W49",
   "ultima_alerta_prestamo": "",
-  "telegram_offset": 0,
+  "telegram_offset": 3485222,
   "epocas_cerradas": {},
-  "ventas_ciclo_actual": 0
+  "ventas_ciclo_actual": 0,
+  "mails_procesados": [],
+  "ultima_revision": "2026-12-06",
+  "epoca_actual": "2024",
+  "pausa": {
+    "epoca": "2024"
+  },
+  "pendientes": {
+    "C261206": {
+      "tipo": "compra",
+      "titulo": "Compra mensual de BTC",
+      "usd": 1000.0,
+      "btc": 0.021558693543171283,
+      "motivo": "Todo el aporte va a BTC, siempre.",
+      "creada": "2026-12-06",
+      "vence": "2026-12-31",
+      "ultimo_aviso": "2026-12-06",
+      "avisos": 1
+    }
+  }
 }
