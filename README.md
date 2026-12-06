@@ -27,7 +27,7 @@ En cada revisión la app arma `panel.html`, una página que se abre en el navega
 - **Resumen**: cuántos BTC tenés, valor total, cuánto pusiste y resultado, comparación contra haber hecho solo DCA, situación del mercado (precio, MVRV, fase, distancia a los umbrales, las 4 condiciones de venta), gráficos de precio con tus operaciones, MVRV con los umbrales y tus BTC en el tiempo, pendientes y la tabla de pasos ejecutados.
 - **Simulador**: el mismo simulador de siempre, arrancando con los datos de mercado actualizados y con tus BTC reales.
 
-Te llega adjunto al resumen de cada lunes (mail y Telegram) y cuando quieras con `/panel`. También queda guardado en el repo.
+Te llega adjunto al resumen de cada lunes (mail y Telegram) y cuando quieras con `/panel`. También queda guardado en la rama `datos` del repo.
 
 **Con link fijo y privado (Cloudflare Pages + Access):** si cargás los secrets `CLOUDFLARE_API_TOKEN` (permiso *Account › Cloudflare Pages › Edit*) y `CLOUDFLARE_ACCOUNT_ID`, cada corrida publica el panel en `https://panel.btc-strat.pages.dev`. En Cloudflare: *Workers & Pages › btc-strat › Settings › Access policy › Enable* para que pida tu mail y un código.
 
@@ -130,7 +130,7 @@ Se leen en la próxima revisión (cada hora, no es instantáneo).
 - `estrategia/reglas.py` — las reglas (umbrales, condiciones, acciones).
 - `estrategia/mensajes.py` — arma los mensajes.
 - `estrategia/datos.py` — precio y MVRV (Coin Metrics, CoinGecko de respaldo para el precio).
-- `estado.json` — tu cartera según la app (se actualiza sola en cada corrida).
+- `estado.json` — tu cartera según la app. La app lo guarda en la rama **`datos`** (no en `main`), junto con `registro.csv` y `panel.html`, para que `main` pueda quedar protegida.
 - `registro.csv` — historial de todas las recomendaciones.
 - `estrategia/pendientes.py` — confirmaciones, recordatorios y vencimientos.
 - `estrategia/panel.py` y `simulador.tpl.html` — el panel.

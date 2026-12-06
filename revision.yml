@@ -27,6 +27,14 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Traer el estado guardado (rama datos)
+        run: |
+          # El estado vive en la rama "datos" para no tocar main (que queda protegida por el ruleset).
+          if git fetch origin datos 2>/dev/null; then
+            for f in estado.json registro.csv panel.html; do
+              git show "origin/datos:$f" > "$f" 2>/dev/null || git checkout -- "$f" 2>/dev/null || rm -f "$f"
+            done
+          fi
       - name: Revisar estrategia y notificar
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -52,10 +60,19 @@ jobs:
           mkdir -p sitio && cp panel.html sitio/index.html
           npx --yes wrangler@4 pages project create btc-strat --production-branch=main 2>/dev/null || true
           npx --yes wrangler@4 pages deploy sitio --project-name=btc-strat --branch=panel --commit-dirty=true
-      - name: Guardar estado
+      - name: Guardar estado (rama datos)
         run: |
           git config user.name "estrategia-btc-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add estado.json registro.csv panel.html 2>/dev/null || true
+          if git fetch origin datos 2>/dev/null; then
+            git worktree add /tmp/datos origin/datos
+            cd /tmp/datos && git checkout -B datos
+          else
+            git worktree add -b datos /tmp/datos HEAD
+            cd /tmp/datos
+          fi
+          for f in estado.json registro.csv panel.html; do
+            if [ -f "$GITHUB_WORKSPACE/$f" ]; then cp "$GITHUB_WORKSPACE/$f" . && git add "$f"; fi
+          done
           git diff --cached --quiet || git commit -m "Estado actualizado $(date -u +%F)"
-          git push
+          git push origin datos
