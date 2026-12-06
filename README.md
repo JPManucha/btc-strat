@@ -29,6 +29,8 @@ En cada revisión la app arma `panel.html`, una página que se abre en el navega
 
 Te llega adjunto al resumen de cada lunes (mail y Telegram) y cuando quieras con `/panel`. También queda guardado en el repo.
 
+**Con link fijo y privado (Cloudflare Pages + Access):** si cargás los secrets `CLOUDFLARE_API_TOKEN` (permiso *Account › Cloudflare Pages › Edit*) y `CLOUDFLARE_ACCOUNT_ID`, cada corrida publica el panel en `https://panel.btc-strat.pages.dev`. En Cloudflare: *Workers & Pages › btc-strat › Settings › Access policy › Enable* para que pida tu mail y un código.
+
 > Para abrirlo desde el celular: en Telegram tocá el archivo y elegí abrirlo con el navegador; en Gmail, descargalo y abrilo. El simulador necesita internet (carga la librería de gráficos).
 
 ## Confirmar lo que hiciste
@@ -133,9 +135,16 @@ Se leen en la próxima revisión (cada hora, no es instantáneo).
 - `estrategia/pendientes.py` — confirmaciones, recordatorios y vencimientos.
 - `estrategia/panel.py` y `simulador.tpl.html` — el panel.
 - `panel.html` — el último panel generado.
-- `tests/` — 25 tests, incluida una reproducción histórica 2019–2026 que da los mismos BTC que el backtest.
+- `tests/` — 26 tests (17 unitarias, 9 de integración), incluida una reproducción histórica 2019–2026 que da los mismos BTC que el backtest.
 
-Correr local: `pip install -r requirements.txt && python -m pytest -q`
+### Pruebas
+
+- **Unitarias** (17): umbrales, reglas de compra/venta/recompra, pausa, préstamo, comandos, mensajes y confirmaciones.
+- **Integración** (9): reproducción del backtest 2019–2026 día por día, pausa de techo en un ciclo completo, recordatorios y vencimientos, lectura de confirmaciones por mail (IMAP simulado), panel completo y la app de punta a punta por línea de comandos.
+
+Usan `tests/config_prueba.yml` y un estado fijo, así que no dependen de tu `config.yml` ni de tu `estado.json`. El workflow **Tests** las corre en cada commit de un PR hacia `main` (primero unitarias, después integración).
+
+Correr local: `pip install -r requirements.txt && python -m pytest -q` (solo unitarias: `-m "not integracion"`)
 Simular un día: `python -m estrategia.main --csv tests/btc_2015_2026.csv --fecha 2025-03-10 --forzar semanal --no-enviar`
 
 ## Límites
@@ -144,4 +153,3 @@ Simular un día: `python -m estrategia.main --csv tests/btc_2015_2026.csv --fech
 - Correr cada hora usa unos 750 de los 2.000 minutos gratis por mes de GitHub para repos privados. Si querés ahorrar, cambiá el cron a cada 3 horas (`17 */3 * * *`): las confirmaciones tardan más en registrarse.
 - GitHub puede demorar el cron unos minutos en horas pico, y pausa los workflows programados de repos sin actividad por 60 días (los commits del estado lo mantienen activo).
 - La app **no opera** por vos: avisa. La decisión y la ejecución son tuyas. No es asesoramiento financiero.
-# btc-strat

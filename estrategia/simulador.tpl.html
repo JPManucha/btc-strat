@@ -4,20 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Simulador estrategia BTC</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE: herramienta de trabajo, precisa y tranquila, como el escritorio gráfico de un diario financiero.
    IDEA: una mesa de dibujo de escenarios: trazás el precio y la estrategia responde encima.
    PICTURE: el lienzo de precio en escala log, con el precio realizado y las operaciones marcadas.
    COLOUR and TYPE: hielo #dff1f7, tinta #06222e, rosa #ff2e7e (estrategia), verde azulado de apoyo; Space Grotesk + Inter.
    LAYOUT: lienzo arriba, resultados en BTC, tres gráficos, bitácora y ajustes. */
-:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--card:light-dark(#f2fafd,#0b2f3d);--ink:light-dark(#06222e,#dff1f7);--mut:light-dark(#3f5d69,#9fc0cc);--line:light-dark(#b9d7e2,#1d4a5a);--pink:#ff2e7e;--teal:light-dark(#0e7c86,#4cc3c9);--buy:light-dark(#1d5fa8,#7db6f0);--fill:light-dark(#c7e6f1,#0f3a4a);--ok:light-dark(#0b7a3b,#5fd18e)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{color-scheme:light;--bg:#f3f4f6;--card:#ffffff;--ink:#191919;--mut:#666666;--line:#e5e7eb;--pink:#257de0;--sell:#f47230;--teal:#8a8f98;--buy:#00b894;--fill:#eaf1fb;--ok:#6a4ce2}
+
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
-h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.08;margin:0;text-wrap:balance}
-.band{padding:clamp(20px,3.5vw,48px) max(4vw,14px)}.wrap{max-width:1240px;margin:0 auto}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:600;line-height:1.2;margin:0;text-wrap:balance}
+.band{padding:12px clamp(10px,2vw,28px)}.wrap{max-width:1480px;margin:0 auto}
 .mut{color:var(--mut)}.small{font-size:13px}
 button,select,input{font:inherit;color:inherit}
 button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
@@ -28,12 +26,13 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 </head>
 <body>
 <style>
-.top h1{font-size:clamp(28px,4.2vw,46px)}.top p{margin:8px 0 14px;max-width:64ch;color:var(--mut)}
+.top{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.top h1{font-size:clamp(18px,1.8vw,22px)}.top p{margin:6px 0 0;max-width:110ch;color:var(--mut);font-size:14px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
 .chip{min-height:40px;font-size:14px;border-radius:999px;padding:0 14px}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .chip.edge{border-style:dashed}.chip.proj{border-color:var(--teal)}
-.board{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 10px 6px}
+.board{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 10px 6px}
 #ed{height:clamp(300px,46vh,460px);touch-action:none;cursor:crosshair;user-select:none}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 .tools label{display:flex;align-items:center;gap:6px;font-size:14px;min-height:44px}
@@ -59,9 +58,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 
 <style>
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
-.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
-.kpi .l{font-size:13px;color:var(--mut)}.kpi .v{font-family:"Space Grotesk",sans-serif;font-size:clamp(22px,2.6vw,30px);font-weight:600;white-space:nowrap}.kpi .s{font-size:13px;color:var(--mut)}
-.verdict{margin:0 0 12px;font-size:17px}.verdict b{color:var(--pink)}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.kpi .l{text-transform:uppercase;letter-spacing:.5px;font-size:12px!important}
+.kpi .l{font-size:13px;color:var(--mut)}.kpi .v{font-size:clamp(18px,1.6vw,24px);font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}.kpi .s{font-size:13px;color:var(--mut)}
+.verdict{margin:0 0 10px;font-size:15px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px}.verdict b{color:var(--pink)}
 @media(max-width:760px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 <section class="band" style="padding-top:8px;padding-bottom:12px"><div class="wrap">
@@ -71,28 +71,28 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 
 <style>
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 12px 6px}
-.panel h3{font-size:16px;margin-bottom:4px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 12px 6px}
+.panel h3{font-size:16px;margin-bottom:4px}.panel .fig{height:260px!important}
 .leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);margin-bottom:4px}
 .leg i{display:inline-block;width:14px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:5px}
 .panel .fig{height:240px}
 @media(max-width:980px){.grid3{grid-template-columns:minmax(0,1fr)}}
 </style>
-<section class="band" style="padding-top:4px"><div class="wrap grid3">
+<section class="band" style="padding-top:4px"><div class="wrap"><p class="small mut" style="margin:0 0 8px">Gráficos: rueda del mouse o pellizco para acercar (fechas y valores), arrastrar para moverte, doble clic para volver.</p></div><div class="wrap grid3">
  <div class="panel"><h3>BTC acumulados</h3><div class="leg"><span><i style="border-color:var(--pink)"></i>Estrategia (incluye USDC en BTC)</span><span><i style="border-color:var(--teal);border-top-style:dashed"></i>DCA</span></div><div class="fig"><canvas id="ch" role="img" aria-label="BTC acumulados estrategia contra DCA"></canvas></div></div>
- <div class="panel"><h3>MVRV modelado y umbrales</h3><div class="leg"><span><i style="border-color:var(--pink);border-top-style:dashed"></i>Umbral de venta</span><span><i style="border-color:var(--buy);border-top-style:dashed"></i>Umbral de recompra</span></div><div class="fig"><canvas id="cm" role="img" aria-label="MVRV modelado con umbrales por ciclo"></canvas></div></div>
+ <div class="panel"><h3>MVRV modelado y umbrales</h3><div class="leg"><span><i style="border-color:var(--sell);border-top-style:dashed"></i>Umbral de venta</span><span><i style="border-color:var(--buy);border-top-style:dashed"></i>Umbral de recompra</span></div><div class="fig"><canvas id="cm" role="img" aria-label="MVRV modelado con umbrales por ciclo"></canvas></div></div>
  <div class="panel"><h3>Valor de la cartera</h3><div class="leg"><span><i style="border-color:var(--pink)"></i>Estrategia</span><span><i style="border-color:var(--teal);border-top-style:dashed"></i>DCA</span><span><i style="border-color:var(--mut);border-top-style:dotted"></i>Aportado</span></div><div class="fig"><canvas id="cv" role="img" aria-label="Valor de cartera en dólares"></canvas></div></div>
 </div></section>
 
 <style>
 .two{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px}
-.log,.set{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.log,.set{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .log table,.th table{width:100%;border-collapse:collapse;font-size:14px}
 .log th,.th th{text-align:left;font-weight:500;color:var(--mut);border-bottom:1px solid var(--line);padding:6px 4px}
 .log td,.th td{padding:6px 4px;border-bottom:1px solid var(--line);white-space:nowrap}
 td.n{text-align:right;font-variant-numeric:tabular-nums}
 .tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:500}
-.tb{background:color-mix(in srgb,var(--buy) 18%,transparent);color:var(--buy)}.ts{background:color-mix(in srgb,var(--pink) 18%,transparent);color:var(--pink)}.ta{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.tb{background:color-mix(in srgb,var(--buy) 18%,transparent);color:#00785f}.ts{background:color-mix(in srgb,var(--sell) 18%,transparent);color:#b4501d}.ta{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 .set .f{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:8px;align-items:center;margin:6px 0}
 .set input[type=number]{min-height:44px;font-size:16px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);width:100%}
 .set h3,.log h3{font-size:16px;margin-bottom:6px}
@@ -120,6 +120,8 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
 </div></section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-zoom/2.0.1/chartjs-plugin-zoom.min.js"></script>
 <script>
 {
 const SEED=__SEED__;
@@ -132,6 +134,8 @@ const SC=[
  {id:'estable',n:'Ciclos se estabilizan',p:1,d:'Subidas ×6 y ×5, caídas de −70% y −68%.',k:[[0,P0],[1.3,35000],[16.3,74200],[33.8,209700],[46.2,62900],[64.1,123700],[81.8,314600],[94.2,100700],[97,105700]]},
  {id:'super',n:'Superciclo',d:'Sube durante años sin un bajista de verdad.',k:[[0,P0],[4,52000],[12,80000],[18,105000],[20,95000],[30,160000],[36,210000],[44,250000],[48,300000],[60,400000],[97,700000]]},
  {id:'lateral',n:'Lateral eterno',d:'Rango de 38k a 68k por años.',k:[[0,P0],[6,38000],[12,62000],[18,40000],[24,68000],[30,42000],[36,65000],[42,38000],[48,60000],[54,45000],[60,55000],[72,40000],[84,62000],[97,50000]]},
+ {id:'bulltrap',n:'Bull trap',d:'Rebote fuerte en 2027 que parece un nuevo alcista (hasta ~78k), falla y hace un piso nuevo en 30k antes del ciclo normal.',k:[[0,P0],[3,60000],[6,78000],[8,70000],[11,45000],[14,30000],[17,34000],[24,62000],[33.8,140000],[46.2,58000],[64.1,86000],[81.8,145000],[94.2,70000],[97,74000]]},
+ {id:'beartrap',n:'Bear trap',d:'Caída brusca bajo el piso esperado (~26k, MVRV ~0,5) que asusta, y rebote rápido a un alcista fuerte.',k:[[0,P0],[2,36000],[4,26000],[5,31000],[8,52000],[14,72000],[24,110000],[33.8,175000],[46.2,68000],[64.1,98000],[81.8,170000],[94.2,80000],[97,84000]]},
  {id:'colapso',n:'Colapso (extremo)',e:1,d:'Cae a 8k y no se recupera.',k:[[0,P0],[3,30000],[8,12000],[12,8000],[30,9000],[60,10000],[97,11000]]},
  {id:'latigazo',n:'Latigazo (extremo)',e:1,d:'Pump a 150k en 2027 y crash a 28k en 2028.',k:[[0,P0],[4,120000],[7,150000],[12,40000],[16,28000],[30,60000],[60,90000],[97,140000]]}
 ];
@@ -188,15 +192,15 @@ const ed=$('eds');let drag=false,lastIx=null;
 function geo(){const W=ed.clientWidth,Hh=ed.clientHeight,L=W<520?34:48,Rr=8,T=10,B=24;return{W,Hh,L,T,B,x:m=>L+(W-L-Rr)*m/H,y:p=>T+(Hh-T-B)*(1-(Math.log(p)-YMIN)/(YMAX-YMIN)),inv:(px,py)=>({m:Math.round((px-L)/(W-L-Rr)*H),p:Math.exp(YMIN+(1-(py-T)/(Hh-T-B))*(YMAX-YMIN))})}}
 const mOf=d=>(d-START)/864e5/30.44;
 function drawEd(){if(!res)return;const g=geo(),{W,Hh,L,T,B}=g;if(W<10)return;let s='';
- HALV.forEach(h=>{const a=mOf(h)+10,b=mOf(h)+24;if(b>0&&a<H){const x0=g.x(Math.max(0,a)),x1=g.x(Math.min(H,b));s+=`<rect x="${x0}" y="${T}" width="${x1-x0}" height="${Hh-T-B}" fill="${css('--pink')}" opacity=".07"/>`}});
+ HALV.forEach(h=>{const a=mOf(h)+10,b=mOf(h)+24;if(b>0&&a<H){const x0=g.x(Math.max(0,a)),x1=g.x(Math.min(H,b));s+=`<rect x="${x0}" y="${T}" width="${x1-x0}" height="${Hh-T-B}" fill="${css('--sell')}" opacity=".08"/>`}});
  [5000,10000,20000,50000,100000,200000,500000,1000000].forEach(v=>{const yy=g.y(v);s+=`<line x1="${L}" x2="${W-8}" y1="${yy}" y2="${yy}" stroke="${css('--line')}"/><text x="${L-6}" y="${yy+4}" text-anchor="end" font-size="11" fill="${css('--mut')}">${fk(v)}</text>`});
  for(let m=1;m<=H;m++){const d=new Date(START.getFullYear(),START.getMonth()+m,1);if(d.getMonth()===0){const xx=g.x(m);s+=`<line x1="${xx}" x2="${xx}" y1="${T}" y2="${Hh-B}" stroke="${css('--line')}" stroke-dasharray="2 4"/>`+(xx>W-34?'':`<text x="${xx+3}" y="${Hh-8}" font-size="11" fill="${css('--mut')}">${W<520?String(d.getFullYear()).slice(2):d.getFullYear()}</text>`)}}
  HALV.forEach(h=>{const m=mOf(h);if(m>0&&m<=H){const xx=g.x(m);s+=`<line x1="${xx}" x2="${xx}" y1="${T}" y2="${Hh-B}" stroke="${css('--teal')}" stroke-width="1.5"/><text x="${xx+4}" y="${T+12}" font-size="11" fill="${css('--teal')}">halving</text>`}});
  const o=res.out,xw=d=>g.x(mOf(d.d));
  const rp=o.map((d,i)=>(i?'L':'M')+xw(d).toFixed(1)+' '+g.y(d.R).toFixed(1)).join(''),pp=o.map((d,i)=>(i?'L':'M')+xw(d).toFixed(1)+' '+g.y(d.p).toFixed(1)).join('');
- s+=`<path d="${pp}L${xw(o[o.length-1])} ${Hh-B}L${L} ${Hh-B}Z" fill="${css('--fill')}" opacity=".7"/><path d="${rp}" fill="none" stroke="${css('--mut')}" stroke-width="1.5" stroke-dasharray="5 4"/><path d="${pp}" fill="none" stroke="${css('--ink')}" stroke-width="2.2" stroke-linejoin="round"/>`;
+ s+=`<path d="${pp}L${xw(o[o.length-1])} ${Hh-B}L${L} ${Hh-B}Z" fill="${css('--fill')}" opacity=".7"/><path d="${rp}" fill="none" stroke="${css('--mut')}" stroke-width="1.5" stroke-dasharray="5 4"/><path d="${pp}" fill="none" stroke="${css('--ink')}" stroke-width="1.6" stroke-linejoin="round"/>`;
  const mx=Math.max(1,...res.log.map(e=>e.x));
- res.log.forEach(e=>{const d=o[e.j],xx=xw(d),yy=g.y(e.p),r=4+7*Math.sqrt(e.x/mx);s+=e.t==='v'?`<path d="M${xx} ${yy-r-2}L${xx+r} ${yy+r-2}L${xx-r} ${yy+r-2}Z" fill="${css('--pink')}"/>`:`<circle cx="${xx}" cy="${yy}" r="${r}" fill="${css(e.t==='a'?'--ok':'--buy')}" stroke="${css('--card')}" stroke-width="1.5"/>`});
+ res.log.forEach(e=>{const d=o[e.j],xx=xw(d),yy=g.y(e.p),r=4+7*Math.sqrt(e.x/mx);s+=e.t==='v'?`<path d="M${xx} ${yy-r-2}L${xx+r} ${yy+r-2}L${xx-r} ${yy+r-2}Z" fill="${css('--sell')}"/>`:`<circle cx="${xx}" cy="${yy}" r="${r}" fill="${css(e.t==='a'?'--ok':'--buy')}" stroke="${css('--card')}" stroke-width="1.5"/>`});
  s+=`<circle cx="${g.x(0)}" cy="${g.y(pts[0])}" r="5" fill="${css('--pink')}"/><text x="${g.x(0)+8}" y="${g.y(pts[0])-8}" font-size="12" fill="${css('--ink')}">hoy ${fk(pts[0])}</text>`;
  ed.innerHTML=s}
 function setPt(px,py){const g=geo(),q=g.inv(px,py);const m=Math.max(1,Math.min(H,q.m)),p=Math.max(Math.exp(YMIN),Math.min(Math.exp(YMAX),q.p));
@@ -225,12 +229,12 @@ function renderOut(){const o=res.out,L=o[o.length-1],dif=L.be-L.bd,pc=L.bd>0?(L.
  $('thb').innerHTML=Object.keys(res.TH).map(e=>`<tr><td>${HALV[e].getFullYear()}–${HALV[+e+1].getFullYear()}</td><td class="n">${n2(res.TH[e][0])}</td><td class="n">${n2(res.TH[e][1])}</td></tr>`).join('');
  charts3()}
 function charts3(){if(!window.Chart)return;const o=res.out.filter((d,i)=>i%2===0||i===res.out.length-1),lab=o.map(d=>dlabel(d.d));
- const ink=css('--mut'),grid=css('--line'),pink=css('--pink'),teal=css('--teal'),buy=css('--buy');Chart.defaults.color=ink;Chart.defaults.font.family='Inter';Chart.defaults.font.size=11;
- const X={grid:{display:false},ticks:{maxTicksLimit:6,maxRotation:0,autoSkip:true}},opt=(y,tip)=>({responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:false},tooltip:{callbacks:{label:tip}}},scales:{x:X,y}});
- const mk=(id,cfg)=>{if(charts[id])charts[id].destroy();charts[id]=new Chart($(id),cfg)};
- mk('ch',{type:'line',data:{labels:lab,datasets:[{label:'Estrategia',data:o.map(d=>d.be),borderColor:pink,borderWidth:2,pointRadius:0},{label:'DCA',data:o.map(d=>d.bd),borderColor:teal,borderDash:[5,4],borderWidth:2,pointRadius:0}]},options:opt({grid:{color:grid},beginAtZero:true,ticks:{callback:v=>n2(v)}},it=>it.dataset.label+': '+fb(it.raw)+' BTC')});
- mk('cm',{type:'line',data:{labels:lab,datasets:[{label:'MVRV',data:o.map(d=>d.M),borderColor:css('--ink'),borderWidth:1.6,pointRadius:0},{label:'Umbral de venta',data:o.map(d=>d.sT),borderColor:pink,borderDash:[4,3],borderWidth:1.2,pointRadius:0,stepped:true},{label:'Umbral de recompra',data:o.map(d=>d.bT),borderColor:buy,borderDash:[4,3],borderWidth:1.2,pointRadius:0,stepped:true}]},options:opt({grid:{color:grid},suggestedMin:.4,suggestedMax:3},it=>it.dataset.label+': '+n2(it.raw))});
- mk('cv',{type:'line',data:{labels:lab,datasets:[{label:'Estrategia',data:o.map(d=>d.vs),borderColor:pink,borderWidth:2,pointRadius:0},{label:'DCA',data:o.map(d=>d.vd),borderColor:teal,borderDash:[5,4],borderWidth:2,pointRadius:0},{label:'Aportado',data:o.map(d=>d.inv),borderColor:ink,borderDash:[1,3],borderWidth:1.5,pointRadius:0}]},options:opt({grid:{color:grid},ticks:{callback:v=>fk(v)}},it=>it.dataset.label+': '+fmt(it.raw))})}
+ const ink=css('--mut'),grid=css('--line'),pink=css('--pink'),teal=css('--teal'),buy=css('--buy');Chart.defaults.color=ink;Chart.defaults.font.family='-apple-system,Segoe UI,Roboto,Arial,sans-serif';Chart.defaults.font.size=11;
+ const X={grid:{display:false},ticks:{maxTicksLimit:6,maxRotation:0,autoSkip:true}},opt=(y,tip)=>({responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:false},tooltip:{callbacks:{label:tip}},zoom:{pan:{enabled:true,mode:'xy',modifierKey:null},zoom:{wheel:{enabled:true},pinch:{enabled:true},mode:'xy',drag:{enabled:false}},limits:{y:{min:'original',max:'original'},x:{min:'original',max:'original'}}}},scales:{x:X,y}});
+ const mk=(id,cfg)=>{if(charts[id])charts[id].destroy();charts[id]=new Chart($(id),cfg);$(id).ondblclick=()=>charts[id].resetZoom&&charts[id].resetZoom()};
+ mk('ch',{type:'line',data:{labels:lab,datasets:[{label:'Estrategia',data:o.map(d=>d.be),borderColor:pink,borderWidth:1.5,pointRadius:0},{label:'DCA',data:o.map(d=>d.bd),borderColor:teal,borderDash:[5,4],borderWidth:1.5,pointRadius:0}]},options:opt({grid:{color:grid},beginAtZero:true,ticks:{callback:v=>n2(v)}},it=>it.dataset.label+': '+fb(it.raw)+' BTC')});
+ mk('cm',{type:'line',data:{labels:lab,datasets:[{label:'MVRV',data:o.map(d=>d.M),borderColor:css('--ink'),borderWidth:1.6,pointRadius:0},{label:'Umbral de venta',data:o.map(d=>d.sT),borderColor:css('--sell'),borderDash:[4,3],borderWidth:1.2,pointRadius:0,stepped:true},{label:'Umbral de recompra',data:o.map(d=>d.bT),borderColor:buy,borderDash:[4,3],borderWidth:1.2,pointRadius:0,stepped:true}]},options:opt({grid:{color:grid},suggestedMin:.4,suggestedMax:3},it=>it.dataset.label+': '+n2(it.raw))});
+ mk('cv',{type:'line',data:{labels:lab,datasets:[{label:'Estrategia',data:o.map(d=>d.vs),borderColor:pink,borderWidth:1.5,pointRadius:0},{label:'DCA',data:o.map(d=>d.vd),borderColor:teal,borderDash:[5,4],borderWidth:1.5,pointRadius:0},{label:'Aportado',data:o.map(d=>d.inv),borderColor:ink,borderDash:[1,3],borderWidth:1.5,pointRadius:0}]},options:opt({grid:{color:grid},ticks:{callback:v=>fk(v)}},it=>it.dataset.label+': '+fmt(it.raw))})}
 let st=null;try{st=JSON.parse(localStorage.getItem('btcsim2')||'null')}catch(e){}
 if(st&&Array.isArray(st.pts)&&st.pts.length===st.H+1){H=st.H;pts=st.pts;sel=st.sel;seed=st.seed||7;$('noise').checked=!!st.noise;$('hz').value=H;const t=st.set||{};if(t.ap!=null){$('ap').value=t.ap;$('b0').value=t.b0;$('yl').value=Math.round(t.yl*1000)/10;$('rp0').value=t.rp0;$('opt').checked=!!t.opt;$('pau').checked=t.pau!==false;$('na').value=t.na;$('dp').value=Math.round(t.dp*100)}}
 else pts=fromKeys(SC[0].k);

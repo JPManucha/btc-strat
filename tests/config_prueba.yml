@@ -1,0 +1,71 @@
+# Configuración de la estrategia BTC por zonas.
+# Editá estos valores desde GitHub (también desde el celular) y la próxima revisión los toma.
+
+aporte_mensual_usd: 1000      # se invierte completo en BTC cada mes
+dia_de_aporte: 5              # día del mes para la compra (si cae en fin de semana, igual se avisa ese día)
+
+ventas:
+  porcentaje_semanal: 0.03    # 3% de los BTC por semana en zona de techo
+  nucleo: 0.50                # nunca bajar de la mitad del máximo de BTC alcanzado
+  meses_desde_halving: [10, 24]
+  cerca_del_maximo: 0.75      # precio >= 75% del máximo de 180 días
+  dias_media_giro: 20         # precio debajo de su media de 20 días = giro
+  dias_euforia: 90            # el MVRV tocó el umbral en los últimos 90 días
+  umbral_minimo: 1.5
+
+pausa_aporte:
+  activa: true                # desde la primera venta del ciclo, el aporte se guarda en USDC
+                              # hasta la zona de recompra (o el mes de la red de seguridad)
+
+recompra:
+  fraccion_mensual: 0.3333    # un tercio de los USDC por mes con MVRV bajo el umbral
+  red_seguridad_meses: 33     # desde este mes post-halving, recomprar aunque el MVRV no baje
+  fraccion_red: 0.1667        # un sexto por mes
+  umbral_minimo: 1.0
+
+# Techos y pisos de MVRV de cada época de halving (Coin Metrics). La app agrega sola
+# la época que termina; podés corregir valores acá si tu fuente da otros.
+historia_mvrv:
+  techos: [5.88, 4.72, 3.96]
+  pisos: [0.56, 0.69, 0.75]
+
+halvings:   # actualizá la fecha del próximo cuando se conozca exacta
+  - "2012-11-28"
+  - "2016-07-09"
+  - "2020-05-11"
+  - "2024-04-20"
+  - "2028-04-15"
+  - "2032-04-10"
+
+opcion_adelantos:
+  activa: false               # comprar varios aportes por adelantado en correcciones alcistas
+  aportes: 3
+  caida_minima: 0.25          # desde el máximo de 90 días
+  ltv_maximo: 0.25
+
+prestamo:                     # préstamo vigente (por ejemplo Nexo). Poné activo: false cuando lo canceles.
+  activo: true
+  plataforma: "Nexo"
+  monto_usd: 600
+  tasa_anual: 0.1253
+  colateral_btc: 0.0257
+  fecha: "2026-12-06"
+  ventana_sin_recargo_dias: 45
+  precio_alerta_devolver: 39650   # tu regla: si BTC cae 15% desde la entrada, devolver con el sueldo
+  ltv_alerta: 0.63
+
+notificaciones:
+  telegram: true
+  email: true
+  resumen_semanal: true       # mandar un resumen cada lunes aunque no haya que hacer nada
+  panel_semanal: true         # adjuntar el panel (resumen, gráficos y simulador) al resumen del lunes
+  registro_automatico: true   # solo si confirmacion.activa es false: asume que hiciste lo recomendado
+
+hora_de_aviso: 9              # los avisos salen desde esta hora (Mendoza); antes solo se leen confirmaciones
+
+confirmacion:
+  activa: true                # cada acción queda pendiente hasta que la marques (mail o Telegram)
+  recordar_cada_dias: 1       # si no la marcaste, te la vuelve a mandar
+  # vence: venta a los 6 días (la revisión del lunes la reemplaza), compras y recompras a los 25
+
+rendimiento_usdc_anual: 0.05

@@ -110,10 +110,13 @@ def main(argv=None) -> int:
     ap.add_argument("--fecha", help="fecha a simular (AAAA-MM-DD)")
     ap.add_argument("--no-enviar", action="store_true", help="mostrar los mensajes en pantalla sin enviarlos")
     ap.add_argument("--panel", help="dónde guardar el panel HTML (por defecto panel.html del repo)")
+    ap.add_argument("--estado", help="archivo de estado a usar (por defecto estado.json del repo)")
+    ap.add_argument("--config", help="archivo de configuración (por defecto config.yml del repo)")
     a = ap.parse_args(argv)
 
-    cfg = cargar(RAIZ / "config.yml")
-    estado = cargar(RAIZ / "estado.json")
+    cfg = cargar(Path(a.config) if a.config else RAIZ / "config.yml")
+    ruta_estado = Path(a.estado) if a.estado else RAIZ / "estado.json"
+    estado = cargar(ruta_estado)
     hoy = dt.date.fromisoformat(a.fecha) if a.fecha else dt.datetime.now(ZONA).date()
     enviar = ((lambda s, h, t, m=None, bt=None, adj=None: notificar.enviar(s, h, t, cfg, m, bt, adj)) if not a.no_enviar
               else (lambda s, h, t, m=None, bt=None, adj=None: print(f"\n=== {s}\n{t}" + (f"\n[adjunto: {adj}]" if adj else "")) or ["pantalla"]))
@@ -149,7 +152,7 @@ def main(argv=None) -> int:
             if r and r not in ("__ESTADO__", "__PANEL__"):
                 notificar.responder(r, cfg)
         if not a.no_enviar:
-            (RAIZ / "estado.json").write_text(json.dumps(estado, indent=2, ensure_ascii=False), "utf-8")
+            ruta_estado.write_text(json.dumps(estado, indent=2, ensure_ascii=False), "utf-8")
         return 0
 
     # 2) datos
@@ -200,7 +203,7 @@ def main(argv=None) -> int:
     if filas and not a.no_enviar:
         registrar(filas, RAIZ / "registro.csv")
     if not a.no_enviar and not a.fecha:
-        (RAIZ / "estado.json").write_text(json.dumps(estado, indent=2, ensure_ascii=False), "utf-8")
+        ruta_estado.write_text(json.dumps(estado, indent=2, ensure_ascii=False), "utf-8")
     if not salidas:
         print(f"{hoy}: sin novedades (MVRV {ind.mvrv:.2f}, BTC {precio:,.0f})")
     return 0
