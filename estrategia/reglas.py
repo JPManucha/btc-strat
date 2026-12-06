@@ -1,0 +1,309 @@
+"""Reglas de la estrategia BTC por zonas.
+
+Todas las decisiones de una fecha usan solo datos hasta el día anterior (sin mirar el futuro).
+"""
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+
+
+def fm(x: float, d: int = 0) -> str:
+    """Número con formato argentino (1.234,5)."""
+    return f"{x:,.{d}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+# ---------------------------------------------------------------- umbrales por ciclo
+def techo_extrapolado(techos: list[float]) -> float:
+    if len(techos) == 1:
+        return techos[0] * 0.8
+    r = [techos[i + 1] / techos[i] for i in range(len(techos) - 1)][-2:]
+    return techos[-1] * min(r)
+
+
+def piso_extrapolado(pisos: list[float]) -> float:
+    if len(pisos) == 1:
+        return pisos[0]
+    d = [pisos[i + 1] - pisos[i] for i in range(len(pisos) - 1)][-2:]
+    return min(0.95, pisos[-1] + float(np.mean(d)))
+
+
+def umbrales(techos: list[float], pisos: list[float], cfg: dict) -> tuple[float, float]:
+    """Umbral de venta y de recompra para la época actual (versión híbrida)."""
+    if not techos:  # sin ciclos previos conocidos
+        return 2.0, cfg["recompra"]["umbral_minimo"]
+    venta = max(cfg["ventas"]["umbral_minimo"], min(0.55 * techos[-1], 0.70 * techo_extrapolado(techos)))
+    recompra = max(cfg["recompra"]["umbral_minimo"], min(1.25 * piso_extrapolado(pisos), 0.75 * venta))
+    return venta, recompra
+
+
+# ---------------------------------------------------------------- calendario de halvings
+def halvings(cfg: dict) -> list[pd.Timestamp]:
+    return [pd.Timestamp(x) for x in cfg["halvings"]]
+
+
+def epoca(fecha: pd.Timestamp, cfg: dict) -> int:
+    return max(i for i, h in enumerate(halvings(cfg)) if h <= fecha)
+
+
+def meses_desde_halving(fecha: pd.Timestamp, cfg: dict) -> float:
+    h = halvings(cfg)[epoca(fecha, cfg)]
+    return (fecha - h).days / 30.44
+
+
+def historia_mvrv(df: pd.DataFrame, fecha: pd.Timestamp, cfg: dict, estado: dict) -> tuple[list, list]:
+    """Techos y pisos conocidos para decidir en la época de 'fecha'.
+
+    Agrega (y guarda en el estado) las épocas cerradas desde 2024 en adelante.
+    """
+    h = halvings(cfg)
+    e = epoca(fecha, cfg)
+    techos = list(cfg["historia_mvrv"]["techos"])[:e]   # solo épocas anteriores a la actual
+    pisos = list(cfg["historia_mvrv"]["pisos"])[:e]
+    primera_nueva = len(cfg["historia_mvrv"]["techos"])  # índice de época que sigue a la historia cargada (2024 -> 3)
+    for k in range(primera_nueva, e):
+        clave = h[k].strftime("%Y")
+        if clave not in estado["epocas_cerradas"]:
+            tramo = df.loc[(df.index >= h[k]) & (df.index < h[k + 1]), "mvrv"]
+            if tramo.empty:
+                raise RuntimeError(f"Faltan datos para cerrar la época {clave}")
+            estado["epocas_cerradas"][clave] = {"techo": round(float(tramo.max()), 3), "piso": round(float(tramo.min()), 3)}
+        techos.append(estado["epocas_cerradas"][clave]["techo"])
+        pisos.append(estado["epocas_cerradas"][clave]["piso"])
+    return techos, pisos
+
+
+# ---------------------------------------------------------------- indicadores
+@dataclass
+class Indicadores:
+    fecha_dato: pd.Timestamp
+    precio: float
+    mvrv: float
+    media20: float
+    max180: float
+    max90: float
+    mvrv_max90: float
+    media200d: float
+    media200s: float
+    mvrv_max365: float
+    meses_halving: float
+    venta: float = 0.0
+    recompra: float = 0.0
+
+
+def indicadores(df: pd.DataFrame, fecha: pd.Timestamp, cfg: dict, estado: dict) -> Indicadores:
+    """Indicadores con datos hasta el día anterior a 'fecha'."""
+    hist = df.loc[df.index < fecha]
+    if len(hist) < 30:
+        raise RuntimeError("No hay suficientes datos históricos")
+    y = hist.index[-1]
+    p, m = hist["precio"], hist["mvrv"]
+    v = cfg["ventas"]
+    ind = Indicadores(
+        fecha_dato=y,
+        precio=float(p.iloc[-1]),
+        mvrv=float(m.iloc[-1]),
+        media20=float(p.iloc[-v["dias_media_giro"]:].mean()),
+        max180=float(p.iloc[-180:].max()),
+        max90=float(p.iloc[-90:].max()),
+        mvrv_max90=float(m.iloc[-v["dias_euforia"]:].max()),
+        media200d=float(p.iloc[-200:].mean()),
+        media200s=float(p.iloc[-1400:].mean()),
+        mvrv_max365=float(m.iloc[-365:].max()),
+        meses_halving=meses_desde_halving(y, cfg),
+    )
+    techos, pisos = historia_mvrv(df, y, cfg, estado)
+    ind.venta, ind.recompra = umbrales(techos, pisos, cfg)
+    return ind
+
+
+# ---------------------------------------------------------------- decisiones
+@dataclass
+class Condicion:
+    nombre: str
+    cumple: bool
+    detalle: str
+
+
+@dataclass
+class Accion:
+    tipo: str            # compra | guardar | venta | recompra | adelanto | pago | aviso
+    titulo: str
+    usd: float = 0.0
+    btc: float = 0.0
+    motivo: str = ""
+    condiciones: list[Condicion] = field(default_factory=list)
+    urgente: bool = False
+    id: str = ""         # id de la pendiente cuando hay que confirmarla
+
+
+def condiciones_techo(ind: Indicadores, cfg: dict) -> list[Condicion]:
+    v = cfg["ventas"]
+    a, b = v["meses_desde_halving"]
+    return [
+        Condicion("Ventana del halving", a <= ind.meses_halving <= b,
+                  f"{fm(ind.meses_halving, 1)} meses desde el halving (ventana {a}–{b})"),
+        Condicion("Euforia reciente", ind.mvrv_max90 >= ind.venta,
+                  f"MVRV máximo de 90 días {fm(ind.mvrv_max90, 2)} (umbral {fm(ind.venta, 2)})"),
+        Condicion("Cerca del máximo", ind.precio >= v["cerca_del_maximo"] * ind.max180,
+                  f"precio de ayer {fm(ind.precio)} vs {v['cerca_del_maximo']:.0%} del máximo de 6 meses ({fm(ind.max180)})"),
+        Condicion("Giro de tendencia", ind.precio < ind.media20,
+                  f"precio de ayer {fm(ind.precio)} vs media de 20 días {fm(ind.media20)}"),
+    ]
+
+
+def evaluar_semana(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict) -> list[Accion]:
+    acciones: list[Accion] = []
+    cond = condiciones_techo(ind, cfg)
+    if all(c.cumple for c in cond):
+        piso_nucleo = cfg["ventas"]["nucleo"] * estado["btc_maximo"]
+        btc = min(cfg["ventas"]["porcentaje_semanal"] * estado["btc"], max(0.0, estado["btc"] - piso_nucleo))
+        if btc > 0:
+            acciones.append(Accion("venta", "Vender 3% de tus BTC", usd=btc * precio_ejec, btc=btc,
+                                   motivo="Zona de techo: euforia reciente, cerca del máximo y la suba se está dando vuelta.",
+                                   condiciones=cond, urgente=True))
+        elif estado["btc"] <= 0:
+            acciones.append(Accion("aviso", "Zona de techo, pero no tenés BTC registrados",
+                                   motivo="Cargá tu tenencia con /ajustar btc o confirmá tus compras para que pueda calcular la venta.",
+                                   condiciones=cond))
+        else:
+            acciones.append(Accion("aviso", "Zona de techo, pero estás en el núcleo",
+                                   motivo="Ya vendiste hasta el 50% del máximo de BTC: no se vende más.", condiciones=cond))
+    elif all(c.cumple for c in cond[:3]):
+        acciones.append(Accion("aviso", "Zona de euforia: todavía no vender",
+                               motivo="Se cumplen ventana, euforia y cercanía al máximo, pero el precio sigue arriba de su media de 20 días. "
+                                      "Se vende recién cuando la suba empiece a darse vuelta.", condiciones=cond))
+    # opción de adelantos en correcciones alcistas
+    oa = cfg["opcion_adelantos"]
+    if oa["activa"] and estado["deuda_adelanto_usd"] <= 0 and not all(c.cumple for c in cond[:3]):
+        bajista = (ind.mvrv_max365 >= ind.venta and ind.precio < ind.media200d) or ind.mvrv < 1.2
+        caida = 1 - ind.precio / ind.max90
+        c2 = [Condicion("Mercado alcista", ind.precio > ind.media200s, f"precio {fm(ind.precio)} vs media de 200 semanas {fm(ind.media200s)}"),
+              Condicion("Sin señal bajista", not bajista, f"MVRV {fm(ind.mvrv, 2)}; MVRV máximo del año {fm(ind.mvrv_max365, 2)}"),
+              Condicion("Corrección", caida >= oa["caida_minima"], f"caída de {caida:.0%} desde el máximo de 90 días")]
+        if all(c.cumple for c in c2):
+            usd = oa["aportes"] * cfg["aporte_mensual_usd"]
+            acciones.append(Accion("adelanto", f"Opcional: adelantar {oa['aportes']} aportes", usd=usd, btc=usd / precio_ejec,
+                                   motivo=f"Corrección en mercado alcista. Préstamo corto de USD {fm(usd)} (LTV ≤ {oa['ltv_maximo']:.0%}), "
+                                          "que se devuelve con los próximos aportes.", condiciones=c2))
+    return acciones
+
+
+def pausa_aporte(ind: Indicadores, cfg: dict, estado: dict) -> bool:
+    """Pausa de techo: desde la primera venta del ciclo hasta la zona de recompra (o el mes de la red de seguridad).
+
+    Mientras dura, el aporte mensual se guarda en USDC y se recompra en el piso junto con lo vendido.
+    """
+    if not cfg.get("pausa_aporte", {}).get("activa"):
+        return False
+    st = estado.setdefault("pausa", {})
+    if st.get("epoca") != estado.get("epoca_actual"):
+        st.clear()
+        st["epoca"] = estado.get("epoca_actual")
+    if st.get("fin") or estado.get("ventas_ciclo_actual", 0) <= 0:
+        return False
+    if ind.mvrv < ind.recompra or ind.meses_halving >= cfg["recompra"]["red_seguridad_meses"]:
+        st["fin"] = True
+        return False
+    st.setdefault("desde", ind.fecha_dato.strftime("%Y-%m-%d"))
+    return True
+
+
+def en_pausa(estado: dict) -> bool:
+    """Si la pausa de techo está corriendo (sin reevaluar)."""
+    st = estado.get("pausa") or {}
+    return (st.get("epoca") == estado.get("epoca_actual") and "desde" in st and not st.get("fin")
+            and estado.get("ventas_ciclo_actual", 0) > 0)
+
+
+def evaluar_mes(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict) -> list[Accion]:
+    acciones: list[Accion] = []
+    ap = cfg["aporte_mensual_usd"]
+    pago = min(estado["deuda_adelanto_usd"], ap) if estado["deuda_adelanto_usd"] > 0 else 0.0
+    if pago:
+        acciones.append(Accion("pago", "Pagar el adelanto", usd=pago, motivo="Este mes el aporte devuelve el préstamo del adelanto."))
+    if ap - pago > 0 and pausa_aporte(ind, cfg, estado):
+        acciones.append(Accion("guardar", "Guardar el aporte en USDC", usd=ap - pago, btc=(ap - pago) / precio_ejec,
+                               motivo=f"Pausa de techo: ya vendiste en este ciclo, así que estamos en la zona cara. "
+                                      f"El aporte se guarda hasta que el MVRV ({fm(ind.mvrv, 2)}) baje de "
+                                      f"{fm(ind.recompra, 2)} o hasta el mes {cfg['recompra']['red_seguridad_meses']} del ciclo; "
+                                      "ahí se recompra todo junto, en la zona barata."))
+    elif ap - pago > 0:
+        acciones.append(Accion("compra", "Compra mensual de BTC", usd=ap - pago, btc=(ap - pago) / precio_ejec,
+                               motivo="Todo el aporte va a BTC, siempre."))
+    r = cfg["recompra"]
+    if estado["usdc"] > 1:
+        if ind.mvrv < ind.recompra:
+            usd = estado["usdc"] * r["fraccion_mensual"]
+            acciones.append(Accion("recompra", "Recomprar un tercio de los USDC", usd=usd, btc=usd / precio_ejec, urgente=True,
+                                   motivo=f"Zona de piso: MVRV {fm(ind.mvrv, 2)} debajo del umbral de recompra {fm(ind.recompra, 2)}."))
+        elif ind.meses_halving >= r["red_seguridad_meses"]:
+            usd = estado["usdc"] * r["fraccion_red"]
+            acciones.append(Accion("recompra", "Recomprar un sexto de los USDC (red de seguridad)", usd=usd, btc=usd / precio_ejec,
+                                   motivo=f"Pasaron {ind.meses_halving:.0f} meses del halving sin llegar al piso esperado: "
+                                          "se recompra de a poco para no quedar afuera del próximo ciclo."))
+    return acciones
+
+
+def evaluar_prestamo(precio: float, cfg: dict, hoy: dt.date, estado: dict) -> list[Accion]:
+    p = cfg["prestamo"]
+    if not p.get("activo") or estado.get("prestamo_saldado"):
+        return []
+    acc = []
+    ltv = p["monto_usd"] / (p["colateral_btc"] * precio)
+    dias = (hoy - dt.date.fromisoformat(p["fecha"])).days
+    if ltv >= p["ltv_alerta"]:
+        acc.append(Accion("aviso", "Préstamo: LTV alto", urgente=True,
+                          motivo=f"LTV estimado {ltv:.0%} con BTC a {fm(precio)}. Pasá BTC al Credit Line o devolvé una parte."))
+    elif precio < p["precio_alerta_devolver"]:
+        acc.append(Accion("aviso", "Préstamo: aplicar tu regla de salida", urgente=True,
+                          motivo=f"BTC ({fm(precio)}) está debajo de {fm(p['precio_alerta_devolver'])} (−15% desde la entrada): "
+                                 f"devolvé el préstamo con el sueldo. LTV estimado {ltv:.0%}."))
+    if dias == p["ventana_sin_recargo_dias"]:
+        acc.append(Accion("aviso", "Préstamo: ya podés devolver sin recargo",
+                          motivo=f"Pasaron {dias} días desde el último retiro. Devolvé en USDC para evitar la comisión de 0,26%."))
+    return acc
+
+
+def anotar(estado: dict, fecha, tipo: str, usd: float, btc: float, origen: str, ident: str = "",
+           precio: float | None = None) -> None:
+    """Agrega un paso ejecutado al historial (lo usa el panel)."""
+    estado.setdefault("historial", []).append({
+        "fecha": str(fecha), "tipo": tipo, "usd": round(float(usd), 2), "btc": round(float(btc), 8),
+        "precio": round(precio if precio else (usd / btc if btc else 0)), "origen": origen, "id": ident,
+        "btc_total": round(estado["btc"], 8), "usdc_total": round(estado["usdc"], 2)})
+
+
+def aplicar(acciones: list[Accion], estado: dict, aporte: float, fecha=None, origen: str = "auto") -> None:
+    """Registra en el estado las acciones como ejecutadas. Con `fecha`, las anota en el historial."""
+    for a in acciones:
+        if a.tipo == "compra":
+            estado["btc"] += a.btc
+            estado["aportado_usd"] += a.usd
+        elif a.tipo == "pago":
+            estado["deuda_adelanto_usd"] = max(0.0, estado["deuda_adelanto_usd"] - a.usd)
+            estado["aportado_usd"] += a.usd
+        elif a.tipo == "venta":
+            estado["btc"] -= a.btc
+            estado["usdc"] += a.usd
+            estado["ventas_ciclo_actual"] = estado.get("ventas_ciclo_actual", 0) + 1
+        elif a.tipo == "recompra":
+            estado["btc"] += a.btc
+            estado["usdc"] -= a.usd
+        elif a.tipo == "adelanto":
+            estado["btc"] += a.btc
+            estado["deuda_adelanto_usd"] += a.usd
+        elif a.tipo == "guardar":
+            estado["usdc"] += a.usd
+            estado["aportado_usd"] += a.usd
+            if fecha is not None:  # en el historial va sin BTC, pero con el precio de ese día
+                anotar(estado, fecha, a.tipo, a.usd, 0, origen, a.id, a.usd / a.btc if a.btc else 0)
+            continue
+        else:
+            continue
+        if fecha is not None:
+            anotar(estado, fecha, a.tipo, a.usd, a.btc, origen, a.id)
+    estado["btc_maximo"] = max(estado["btc_maximo"], estado["btc"])

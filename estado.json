@@ -1,0 +1,13 @@
+{
+  "btc": 0.0,
+  "usdc": 0.0,
+  "btc_maximo": 0.0,
+  "deuda_adelanto_usd": 0.0,
+  "aportado_usd": 0.0,
+  "ultimo_mensual": "",
+  "ultima_semanal": "",
+  "ultima_alerta_prestamo": "",
+  "telegram_offset": 0,
+  "epocas_cerradas": {},
+  "ventas_ciclo_actual": 0
+}

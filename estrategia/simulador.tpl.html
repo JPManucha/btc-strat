@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simulador estrategia BTC</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: herramienta de trabajo, precisa y tranquila, como el escritorio gráfico de un diario financiero.
+   IDEA: una mesa de dibujo de escenarios: trazás el precio y la estrategia responde encima.
+   PICTURE: el lienzo de precio en escala log, con el precio realizado y las operaciones marcadas.
+   COLOUR and TYPE: hielo #dff1f7, tinta #06222e, rosa #ff2e7e (estrategia), verde azulado de apoyo; Space Grotesk + Inter.
+   LAYOUT: lienzo arriba, resultados en BTC, tres gráficos, bitácora y ajustes. */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--card:light-dark(#f2fafd,#0b2f3d);--ink:light-dark(#06222e,#dff1f7);--mut:light-dark(#3f5d69,#9fc0cc);--line:light-dark(#b9d7e2,#1d4a5a);--pink:#ff2e7e;--teal:light-dark(#0e7c86,#4cc3c9);--buy:light-dark(#1d5fa8,#7db6f0);--fill:light-dark(#c7e6f1,#0f3a4a);--ok:light-dark(#0b7a3b,#5fd18e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.08;margin:0;text-wrap:balance}
+.band{padding:clamp(20px,3.5vw,48px) max(4vw,14px)}.wrap{max-width:1240px;margin:0 auto}
+.mut{color:var(--mut)}.small{font-size:13px}
+button,select,input{font:inherit;color:inherit}
+button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.scroll{overflow-x:auto}.fig{position:relative}.fig>svg,.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top h1{font-size:clamp(28px,4.2vw,46px)}.top p{margin:8px 0 14px;max-width:64ch;color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.chip{min-height:40px;font-size:14px;border-radius:999px;padding:0 14px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip.edge{border-style:dashed}.chip.proj{border-color:var(--teal)}
+.board{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 10px 6px}
+#ed{height:clamp(300px,46vh,460px);touch-action:none;cursor:crosshair;user-select:none}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.tools label{display:flex;align-items:center;gap:6px;font-size:14px;min-height:44px}
+.tools select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 8px}
+.hint{font-size:13px;color:var(--mut);margin-left:auto}
+</style>
+<section class="band" style="padding-bottom:12px"><div class="wrap">
+ <div class="top"><h1>Dibujá el futuro de BTC y mirá cómo responde la estrategia</h1>
+ <p>Elegí un escenario o arrastrá sobre el gráfico para trazar el precio desde hoy. La estrategia compra todo el aporte cada mes, vende de a 3% por semana en zona de techo y recompra en tercios cuando el MVRV cae debajo del piso esperado. Al lado corre un DCA puro.</p></div>
+ <div class="chips" id="chips" role="group" aria-label="Escenarios"></div>
+ <div class="board">
+  <div class="fig" id="ed" role="img" aria-label="Editor de trayectoria del precio de BTC en escala logarítmica"><svg id="eds"></svg></div>
+  <div class="tools">
+   <button id="undo" type="button">Deshacer</button>
+   <button id="smooth" type="button">Suavizar</button>
+   <label><input type="checkbox" id="noise"> Volatilidad semanal</label>
+   <button id="reseed" type="button">Otra muestra</button>
+   <label>Horizonte <select id="hz"><option value="36">3 años</option><option value="60">5 años</option><option value="97" selected>hasta 2034</option></select></label>
+   <span class="hint">Línea punteada: precio realizado modelado (debajo, MVRV &lt; 1). Franja: zona de techo posible.</span>
+  </div>
+ </div>
+</div></section>
+
+<style>
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.kpi .l{font-size:13px;color:var(--mut)}.kpi .v{font-family:"Space Grotesk",sans-serif;font-size:clamp(22px,2.6vw,30px);font-weight:600;white-space:nowrap}.kpi .s{font-size:13px;color:var(--mut)}
+.verdict{margin:0 0 12px;font-size:17px}.verdict b{color:var(--pink)}
+@media(max-width:760px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section class="band" style="padding-top:8px;padding-bottom:12px"><div class="wrap">
+ <p class="verdict" id="verdict" aria-live="polite"></p>
+ <div class="kpis" id="kpis"></div>
+</div></section>
+
+<style>
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 12px 6px}
+.panel h3{font-size:16px;margin-bottom:4px}
+.leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);margin-bottom:4px}
+.leg i{display:inline-block;width:14px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:5px}
+.panel .fig{height:240px}
+@media(max-width:980px){.grid3{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="padding-top:4px"><div class="wrap grid3">
+ <div class="panel"><h3>BTC acumulados</h3><div class="leg"><span><i style="border-color:var(--pink)"></i>Estrategia (incluye USDC en BTC)</span><span><i style="border-color:var(--teal);border-top-style:dashed"></i>DCA</span></div><div class="fig"><canvas id="ch" role="img" aria-label="BTC acumulados estrategia contra DCA"></canvas></div></div>
+ <div class="panel"><h3>MVRV modelado y umbrales</h3><div class="leg"><span><i style="border-color:var(--pink);border-top-style:dashed"></i>Umbral de venta</span><span><i style="border-color:var(--buy);border-top-style:dashed"></i>Umbral de recompra</span></div><div class="fig"><canvas id="cm" role="img" aria-label="MVRV modelado con umbrales por ciclo"></canvas></div></div>
+ <div class="panel"><h3>Valor de la cartera</h3><div class="leg"><span><i style="border-color:var(--pink)"></i>Estrategia</span><span><i style="border-color:var(--teal);border-top-style:dashed"></i>DCA</span><span><i style="border-color:var(--mut);border-top-style:dotted"></i>Aportado</span></div><div class="fig"><canvas id="cv" role="img" aria-label="Valor de cartera en dólares"></canvas></div></div>
+</div></section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px}
+.log,.set{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.log table,.th table{width:100%;border-collapse:collapse;font-size:14px}
+.log th,.th th{text-align:left;font-weight:500;color:var(--mut);border-bottom:1px solid var(--line);padding:6px 4px}
+.log td,.th td{padding:6px 4px;border-bottom:1px solid var(--line);white-space:nowrap}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:500}
+.tb{background:color-mix(in srgb,var(--buy) 18%,transparent);color:var(--buy)}.ts{background:color-mix(in srgb,var(--pink) 18%,transparent);color:var(--pink)}.ta{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.set .f{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:8px;align-items:center;margin:6px 0}
+.set input[type=number]{min-height:44px;font-size:16px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);width:100%}
+.set h3,.log h3{font-size:16px;margin-bottom:6px}
+.sw{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:500}
+details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:500}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="padding-top:4px"><div class="wrap two">
+ <div class="log"><h3>Bitácora de operaciones</h3><p class="small mut" id="logsum" style="margin:0 0 6px"></p><div class="scroll"><table><thead><tr><th>Fecha</th><th>Acción</th><th style="text-align:right">Precio</th><th style="text-align:right">MVRV</th><th style="text-align:right">Monto</th></tr></thead><tbody id="logb"></tbody></table></div></div>
+ <div class="set"><h3>Ajustes</h3>
+  <div class="f"><label for="ap">Aporte mensual (USD)</label><input id="ap" type="number" min="0" step="100" value="1000"></div>
+  <div class="f"><label for="b0">BTC con que arrancás</label><input id="b0" type="number" min="0" step="0.001" value="0"></div>
+  <div class="f"><label for="yl">Rendimiento USDC (% anual)</label><input id="yl" type="number" min="0" max="20" step="0.5" value="5"></div>
+  <div class="f"><label for="rp0">Precio realizado hoy (USD)</label><input id="rp0" type="number" min="1000" step="500" value="__R0__"></div>
+  <label class="sw"><input type="checkbox" id="pau" checked> Pausar el aporte desde la primera venta hasta el piso (se guarda en USDC)</label>
+  <label class="sw"><input type="checkbox" id="opt"> Opción: adelantar aportes en correcciones alcistas</label>
+  <div class="f"><label for="na">Aportes a adelantar</label><input id="na" type="number" min="1" max="6" step="1" value="3"></div>
+  <div class="f"><label for="dp">Caída mínima desde el máximo de 13 semanas (%)</label><input id="dp" type="number" min="10" max="50" step="5" value="25"></div>
+  <button id="reset" type="button" style="margin-top:6px">Restablecer ajustes</button>
+  <div class="th" style="margin-top:12px"><h3>Umbrales por ciclo (se calculan solos)</h3><table><thead><tr><th>Ciclo</th><th style="text-align:right">Vende si MVRV ≥</th><th style="text-align:right">Recompra si MVRV &lt;</th></tr></thead><tbody id="thb"></tbody></table><p class="small mut" style="margin:6px 0 0">Techos de MVRV previos: 5,88 · 4,72 · 3,96; pisos: 0,56 · 0,69 · 0,75. Cada ciclo nuevo se calcula al cerrar el anterior.</p></div>
+  <details><summary>Cómo funciona el modelo</summary>
+   <p class="small mut">Semanas desde el 7/12/2026 (BTC USD 46.650), con 4 años de historia real como base para medias y máximos. Las decisiones usan solo datos de la semana anterior. <b>Compras:</b> todo el aporte a BTC cada mes. <b>Ventas (cada semana):</b> 3% de los BTC si pasaron 10 a 24 meses del halving, el MVRV tocó el umbral de venta en las últimas 13 semanas, el precio está a menos de 25% de su máximo de 26 semanas y debajo de su media de 3 semanas (≈20 días); nunca bajo el 50% del máximo de BTC. <b>Recompra:</b> un tercio de lo vendido por mes con MVRV debajo del umbral; si pasaron 33 meses del halving sin recomprar, un sexto por mes. <b>Umbrales:</b> venta = máx(1,5; mín(55% del techo de MVRV anterior; 70% del techo extrapolado de forma conservadora)); recompra = máx(1; 1,25 × piso extrapolado). <b>Opción:</b> en mercado alcista (precio sobre la media de 200 semanas, MVRV ≥ 1,2, sin euforia previa con precio bajo la media de 200 días) y con una caída desde el máximo de 13 semanas, compra por adelantado varios aportes con un préstamo al 12,53% que se devuelve con los aportes siguientes. El precio realizado se modela con una regla ajustada a Coin Metrics 2015–2026. Sin comisiones ni impuestos. Sirve para comparar escenarios, no para predecir.</p>
+  </details>
+ </div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+{
+const SEED=__SEED__;
+const P0=46650,START=new Date(2026,11,7),MES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+const HALV=[[2012,10,28],[2016,6,9],[2020,4,11],[2024,3,20],[2028,3,15],[2032,3,10],[2036,3,5]].map(a=>new Date(a[0],a[1],a[2]));
+const PEAKS=[5.88,4.72,3.96],TROUGHS=[0.56,0.69,0.75];
+const SC=[
+ {id:'tendencia',n:'Ciclos se siguen achicando',p:1,d:'Extrapola la tendencia: subida ×4 y ×2,5, caídas de −60% y −52%.',k:[[0,P0],[1.3,37400],[16.3,67000],[33.8,149800],[46.2,59900],[64.1,88000],[81.8,149800],[94.2,71900],[97,75500]]},
+ {id:'fuerte',n:'Achicamiento fuerte',p:1,d:'Subidas ×2,6 y ×1,7, caídas de −50% y −40%.',k:[[0,P0],[1.3,43700],[16.3,65300],[33.8,113600],[46.2,56800],[64.1,71000],[81.8,96600],[94.2,57900],[97,60800]]},
+ {id:'estable',n:'Ciclos se estabilizan',p:1,d:'Subidas ×6 y ×5, caídas de −70% y −68%.',k:[[0,P0],[1.3,35000],[16.3,74200],[33.8,209700],[46.2,62900],[64.1,123700],[81.8,314600],[94.2,100700],[97,105700]]},
+ {id:'super',n:'Superciclo',d:'Sube durante años sin un bajista de verdad.',k:[[0,P0],[4,52000],[12,80000],[18,105000],[20,95000],[30,160000],[36,210000],[44,250000],[48,300000],[60,400000],[97,700000]]},
+ {id:'lateral',n:'Lateral eterno',d:'Rango de 38k a 68k por años.',k:[[0,P0],[6,38000],[12,62000],[18,40000],[24,68000],[30,42000],[36,65000],[42,38000],[48,60000],[54,45000],[60,55000],[72,40000],[84,62000],[97,50000]]},
+ {id:'colapso',n:'Colapso (extremo)',e:1,d:'Cae a 8k y no se recupera.',k:[[0,P0],[3,30000],[8,12000],[12,8000],[30,9000],[60,10000],[97,11000]]},
+ {id:'latigazo',n:'Latigazo (extremo)',e:1,d:'Pump a 150k en 2027 y crash a 28k en 2028.',k:[[0,P0],[4,120000],[7,150000],[12,40000],[16,28000],[30,60000],[60,90000],[97,140000]]}
+];
+const YMIN=Math.log(4000),YMAX=Math.log(1200000);
+let H=97,pts=[],hist=[],sel='tendencia',seed=7,res=null,charts={};
+const $=id=>document.getElementById(id);
+const fmt=v=>'USD '+Math.round(v).toLocaleString('es-AR');
+const fk=v=>v>=1e6?(v/1e6).toLocaleString('es-AR',{maximumFractionDigits:2})+' M':v>=1e3?Math.round(v/1e3).toLocaleString('es-AR')+'k':Math.round(v)+'';
+const fb=v=>v.toLocaleString('es-AR',{minimumFractionDigits:3,maximumFractionDigits:3});
+const n2=v=>v.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const pct=v=>(v>=0?'+':'')+v.toLocaleString('es-AR',{maximumFractionDigits:0})+'%';
+const dlabel=d=>MES[d.getMonth()]+'-'+String(d.getFullYear()).slice(2);
+const mlabel=m=>dlabel(new Date(START.getFullYear(),START.getMonth()+m,1));
+const probe=document.createElement('span');probe.style.display='none';document.body.appendChild(probe);
+const css=n=>{probe.style.color='var('+n+')';return getComputedStyle(probe).color||'#888'};
+function fromKeys(k){const a=[];for(let m=0;m<=H;m++){let i=0;while(i<k.length-2&&k[i+1][0]<m)i++;const[a0,p0]=k[i],[a1,p1]=k[Math.min(i+1,k.length-1)];const t=a1===a0?0:Math.min(1,Math.max(0,(m-a0)/(a1-a0)));a.push(Math.exp(Math.log(p0)+(Math.log(p1)-Math.log(p0))*t))}return a}
+function sets(){return{ap:Math.max(0,+$('ap').value||0),b0:Math.max(0,+$('b0').value||0),yl:(+$('yl').value||0)/100,rp0:+$('rp0').value||SEED.R0,opt:$('opt').checked,pau:$('pau').checked,na:Math.max(1,Math.min(6,+$('na').value||3)),dp:Math.max(.1,Math.min(.5,(+$('dp').value||25)/100))}}
+function save(){try{localStorage.setItem('btcsim2',JSON.stringify({H,pts,sel,seed,noise:$('noise').checked,set:sets()}))}catch(e){}}
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gauss(r){let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+const predPeak=v=>{const r=[];for(let i=0;i<v.length-1;i++)r.push(v[i+1]/v[i]);return v[v.length-1]*Math.min(...r.slice(-2))};
+const predTrough=v=>{const d=[];for(let i=0;i<v.length-1;i++)d.push(v[i+1]-v[i]);const l=d.slice(-2);return Math.min(.95,v[v.length-1]+l.reduce((a,b)=>a+b,0)/l.length)};
+const thresholds=(pk,tr)=>{const s=Math.max(1.5,Math.min(.55*pk[pk.length-1],.70*predPeak(pk)));return[s,Math.max(1,Math.min(1.25*predTrough(tr),.75*s))]};
+const epochOf=d=>{let e=0;HALV.forEach((h,i)=>{if(h<=d)e=i});return e};
+function roll(a,w,f){const o=new Array(a.length);for(let i=0;i<a.length;i++){const s=a.slice(Math.max(0,i-w+1),i+1);o[i]=f==='mean'?s.reduce((x,y)=>x+y,0)/s.length:Math.max(...s)}return o}
+function simulate(){
+ const S=sets(),W=Math.round(H*52/12),r=rng(seed);let z=0;
+ const dates=[],P=[],M=[];let R=S.rp0;
+ for(let w=0;w<=W;w++){const d=new Date(START.getFullYear(),START.getMonth(),START.getDate()+7*w);dates.push(d);
+  const mf=w*12/52,m0=Math.min(H,Math.floor(mf)),m1=Math.min(H,m0+1),t=mf-Math.floor(mf);let p=Math.exp(Math.log(pts[m0])*(1-t)+Math.log(pts[m1])*t);
+  if($('noise').checked&&w>0){z=.85*z+.055*gauss(r);p*=Math.exp(z)}if(w===0)p=pts[0];P.push(p);
+  if(w>0)R+=(p>R?0.002*(p/R)**2:0.04)*(p-R);M.push(p/R)}
+ const hd=SEED.hist.d.map(s=>new Date(s+'T12:00:00')),AP=SEED.hist.p.concat(P),AM=SEED.hist.m.concat(M),AD=hd.concat(dates),h=hd.length;
+ const sma3=roll(AP,3,'mean'),mx13=roll(AM,13,'max'),hi26=roll(AP,26,'max'),hi13=roll(AP,13,'max'),sma29=roll(AP,29,'mean'),wma=roll(AP,200,'mean'),mx52=roll(AM,52,'max');
+ const ep=AD.map(epochOf),ph=AD.map((d,i)=>(d-HALV[ep[i]])/864e5/30.44);
+ const pk=PEAKS.slice(),tr=TROUGHS.slice(),TH={3:thresholds(pk,tr)};
+ let bs=S.b0,bd=S.b0,cash=0,debt=0,peak=bs,mon='',inv=S.b0*P[0],pm=0;const out=[],log=[],sold={},fin={};
+ for(let j=0;j<=W;j++){const i=h+j,y=i-1,e=ep[y],p=AP[i];
+  if(!(e in TH)){const prev=[];for(let k=0;k<=y;k++)if(ep[k]===e-1)prev.push(AM[k]);pk.push(Math.max(...prev));tr.push(Math.min(...prev));TH[e]=thresholds(pk,tr)}
+  const[sT,bT]=TH[e];
+  if(j>0){cash*=Math.pow(1+S.yl,7/365);debt*=Math.pow(1.1253,7/365);
+   const top=mx13[y]>=sT&&ph[y]>=10&&ph[y]<=24&&AP[y]>=.75*hi26[y];
+   if(top&&AP[y]<sma3[y]){const sb=Math.min(.03*bs,Math.max(0,bs-.5*peak));if(sb>1e-12){bs-=sb;cash+=sb*p;sold[e]=true;log.push({j,t:'v',p,M:AM[y],x:sb*p,why:'Zona de techo y giro: vende 3%'})}}
+   if(S.opt&&debt<=0&&!top){const bear=(mx52[y]>=sT&&AP[y]<sma29[y])||AM[y]<1.2;if(AP[y]>wma[y]&&!bear&&1-AP[y]/hi13[y]>=S.dp){const x=S.na*S.ap;bs+=x/p;debt=x;log.push({j,t:'a',p,M:AM[y],x,why:'Corrección alcista: adelanta '+S.na+' aportes'})}}}
+  const mk=dates[j].getFullYear()+'-'+dates[j].getMonth();
+  if(mk!==mon){mon=mk;inv+=S.ap;bd+=S.ap/p;const pay=Math.min(debt,S.ap);debt-=pay;
+   if(sold[e]&&!fin[e]&&(AM[y]<bT||ph[y]>=33))fin[e]=true;
+   if(S.pau&&sold[e]&&!fin[e]){cash+=S.ap-pay;pm++}else bs+=(S.ap-pay)/p;
+   const g=AM[y]<bT?1/3:(ph[y]>=33?1/6:0);if(g&&cash>0){const x=cash*g;bs+=x/p;cash-=x;log.push({j,t:'c',p,M:AM[y],x,why:AM[y]<bT?'MVRV < '+n2(bT)+': recompra 1/3':'Red de seguridad (33 meses): 1/6'})}}
+  peak=Math.max(peak,bs);out.push({d:dates[j],p,R:p/M[j],M:M[j],bd,be:bs+(cash-debt)/p,bs,cash,inv,vs:bs*p+cash-debt,vd:bd*p,sT,bT})}
+ return{out,log,TH,pm}}
+function run(){res=simulate();drawEd();renderOut();save()}
+const ed=$('eds');let drag=false,lastIx=null;
+function geo(){const W=ed.clientWidth,Hh=ed.clientHeight,L=W<520?34:48,Rr=8,T=10,B=24;return{W,Hh,L,T,B,x:m=>L+(W-L-Rr)*m/H,y:p=>T+(Hh-T-B)*(1-(Math.log(p)-YMIN)/(YMAX-YMIN)),inv:(px,py)=>({m:Math.round((px-L)/(W-L-Rr)*H),p:Math.exp(YMIN+(1-(py-T)/(Hh-T-B))*(YMAX-YMIN))})}}
+const mOf=d=>(d-START)/864e5/30.44;
+function drawEd(){if(!res)return;const g=geo(),{W,Hh,L,T,B}=g;if(W<10)return;let s='';
+ HALV.forEach(h=>{const a=mOf(h)+10,b=mOf(h)+24;if(b>0&&a<H){const x0=g.x(Math.max(0,a)),x1=g.x(Math.min(H,b));s+=`<rect x="${x0}" y="${T}" width="${x1-x0}" height="${Hh-T-B}" fill="${css('--pink')}" opacity=".07"/>`}});
+ [5000,10000,20000,50000,100000,200000,500000,1000000].forEach(v=>{const yy=g.y(v);s+=`<line x1="${L}" x2="${W-8}" y1="${yy}" y2="${yy}" stroke="${css('--line')}"/><text x="${L-6}" y="${yy+4}" text-anchor="end" font-size="11" fill="${css('--mut')}">${fk(v)}</text>`});
+ for(let m=1;m<=H;m++){const d=new Date(START.getFullYear(),START.getMonth()+m,1);if(d.getMonth()===0){const xx=g.x(m);s+=`<line x1="${xx}" x2="${xx}" y1="${T}" y2="${Hh-B}" stroke="${css('--line')}" stroke-dasharray="2 4"/>`+(xx>W-34?'':`<text x="${xx+3}" y="${Hh-8}" font-size="11" fill="${css('--mut')}">${W<520?String(d.getFullYear()).slice(2):d.getFullYear()}</text>`)}}
+ HALV.forEach(h=>{const m=mOf(h);if(m>0&&m<=H){const xx=g.x(m);s+=`<line x1="${xx}" x2="${xx}" y1="${T}" y2="${Hh-B}" stroke="${css('--teal')}" stroke-width="1.5"/><text x="${xx+4}" y="${T+12}" font-size="11" fill="${css('--teal')}">halving</text>`}});
+ const o=res.out,xw=d=>g.x(mOf(d.d));
+ const rp=o.map((d,i)=>(i?'L':'M')+xw(d).toFixed(1)+' '+g.y(d.R).toFixed(1)).join(''),pp=o.map((d,i)=>(i?'L':'M')+xw(d).toFixed(1)+' '+g.y(d.p).toFixed(1)).join('');
+ s+=`<path d="${pp}L${xw(o[o.length-1])} ${Hh-B}L${L} ${Hh-B}Z" fill="${css('--fill')}" opacity=".7"/><path d="${rp}" fill="none" stroke="${css('--mut')}" stroke-width="1.5" stroke-dasharray="5 4"/><path d="${pp}" fill="none" stroke="${css('--ink')}" stroke-width="2.2" stroke-linejoin="round"/>`;
+ const mx=Math.max(1,...res.log.map(e=>e.x));
+ res.log.forEach(e=>{const d=o[e.j],xx=xw(d),yy=g.y(e.p),r=4+7*Math.sqrt(e.x/mx);s+=e.t==='v'?`<path d="M${xx} ${yy-r-2}L${xx+r} ${yy+r-2}L${xx-r} ${yy+r-2}Z" fill="${css('--pink')}"/>`:`<circle cx="${xx}" cy="${yy}" r="${r}" fill="${css(e.t==='a'?'--ok':'--buy')}" stroke="${css('--card')}" stroke-width="1.5"/>`});
+ s+=`<circle cx="${g.x(0)}" cy="${g.y(pts[0])}" r="5" fill="${css('--pink')}"/><text x="${g.x(0)+8}" y="${g.y(pts[0])-8}" font-size="12" fill="${css('--ink')}">hoy ${fk(pts[0])}</text>`;
+ ed.innerHTML=s}
+function setPt(px,py){const g=geo(),q=g.inv(px,py);const m=Math.max(1,Math.min(H,q.m)),p=Math.max(Math.exp(YMIN),Math.min(Math.exp(YMAX),q.p));
+ if(lastIx!==null&&lastIx!==m){const a=Math.min(lastIx,m),b=Math.max(lastIx,m),pa=Math.log(pts[lastIx]),pb=Math.log(p);for(let i=a;i<=b;i++){const t=(i-lastIx)/(m-lastIx);pts[i]=Math.exp(pa+(pb-pa)*t)}}else pts[m]=p;lastIx=m}
+const pos=e=>{const r=ed.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+let raf=0;const soon=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;run()})};
+ed.addEventListener('pointerdown',e=>{drag=true;hist.push(pts.slice());if(hist.length>40)hist.shift();lastIx=null;ed.setPointerCapture(e.pointerId);setPt(...pos(e));sel='propio';chips();soon()});
+ed.addEventListener('pointermove',e=>{if(!drag)return;setPt(...pos(e));soon()});
+const end=()=>{drag=false;lastIx=null};ed.addEventListener('pointerup',end);ed.addEventListener('pointercancel',end);
+function chips(){$('chips').innerHTML=SC.map(c=>`<button type="button" class="chip${c.e?' edge':''}${c.p?' proj':''}" data-id="${c.id}" aria-pressed="${sel===c.id}" title="${c.d}">${c.n}</button>`).join('')+(sel==='propio'?'<button type="button" class="chip" aria-pressed="true" disabled>Tu dibujo</button>':'')}
+$('chips').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(!b)return;const c=SC.find(x=>x.id===b.dataset.id);hist.push(pts.slice());sel=c.id;pts=fromKeys(c.k);chips();run()});
+$('undo').onclick=()=>{if(hist.length){pts=hist.pop();run()}};
+$('smooth').onclick=()=>{hist.push(pts.slice());const l=pts.map(Math.log);pts=l.map((v,i)=>i===0?pts[0]:Math.exp((l[Math.max(0,i-1)]+2*v+l[Math.min(l.length-1,i+1)])/4));run()};
+$('noise').onchange=run;$('reseed').onclick=()=>{seed=(seed*1103515245+12345)%2147483647;$('noise').checked=true;run()};
+$('hz').onchange=()=>{const old=pts;H=+$('hz').value;const c=SC.find(x=>x.id===sel);pts=c?fromKeys(c.k):Array.from({length:H+1},(_,m)=>old[Math.min(m,old.length-1)]);run()};
+['ap','b0','yl','rp0','na','dp'].forEach(id=>$(id).addEventListener('input',run));$('opt').addEventListener('change',run);$('pau').addEventListener('change',run);
+$('reset').onclick=()=>{$('ap').value=1000;$('b0').value=0;$('yl').value=5;$('rp0').value=SEED.R0;$('opt').checked=false;$('pau').checked=true;$('na').value=3;$('dp').value=25;run()};
+const kpi=(l,v,s)=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+function renderOut(){const o=res.out,L=o[o.length-1],dif=L.be-L.bd,pc=L.bd>0?(L.be/L.bd-1)*100:0;
+ const at=y=>{const c=o.filter(d=>d.d.getFullYear()<=y);return c.length?c[c.length-1]:null},o29=at(2029);
+ $('verdict').innerHTML=`A ${dlabel(L.d)} la estrategia termina con <b>${fb(L.be)} BTC</b> contra ${fb(L.bd)} del DCA: ${dif>=0?'+':''}${fb(dif)} BTC (${pct(pc)}).`;
+ $('kpis').innerHTML=kpi('BTC estrategia',fb(L.be),'Incluye '+fmt(L.cash)+' en USDC')+kpi('BTC DCA',fb(L.bd),fmt(L.inv)+' aportados')+kpi('Diferencia en BTC',(dif>=0?'+':'')+fb(dif),pct(pc)+' sobre el DCA')+(o29&&H>=36?kpi('A fin de 2029',fb(o29.be)+' / '+fb(o29.bd),'Estrategia / DCA ('+pct((o29.be/o29.bd-1)*100)+')'):kpi('Valor final',fmt(L.vs),'DCA '+fmt(L.vd)));
+ const c=res.log.filter(e=>e.t==='c'),v=res.log.filter(e=>e.t==='v'),a=res.log.filter(e=>e.t==='a'),sum=x=>x.reduce((s,e)=>s+e.x,0);
+ $('logsum').textContent=`${v.length} semanas con venta (${fmt(sum(v))}), ${c.length} recompras (${fmt(sum(c))})${a.length?', '+a.length+' adelantos ('+fmt(sum(a))+')':''}. ${res.pm?' '+res.pm+' meses con el aporte guardado en USDC (pausa de techo).':' Cada mes se compra además todo el aporte.'}`;
+ $('logb').innerHTML=res.log.length?res.log.map(e=>`<tr><td>${dlabel(o[e.j].d)}</td><td><span class="tag ${e.t==='v'?'ts':e.t==='a'?'ta':'tb'}">${e.t==='v'?'Venta':e.t==='a'?'Adelanto':'Recompra'}</span> <span class="small mut">${e.why}</span></td><td class="n">${fk(e.p)}</td><td class="n">${n2(e.M)}</td><td class="n">${fmt(e.x)}</td></tr>`).join(''):'<tr><td colspan="5" class="mut">Sin ventas ni recompras: es igual a un DCA puro en este escenario.</td></tr>';
+ $('thb').innerHTML=Object.keys(res.TH).map(e=>`<tr><td>${HALV[e].getFullYear()}–${HALV[+e+1].getFullYear()}</td><td class="n">${n2(res.TH[e][0])}</td><td class="n">${n2(res.TH[e][1])}</td></tr>`).join('');
+ charts3()}
+function charts3(){if(!window.Chart)return;const o=res.out.filter((d,i)=>i%2===0||i===res.out.length-1),lab=o.map(d=>dlabel(d.d));
+ const ink=css('--mut'),grid=css('--line'),pink=css('--pink'),teal=css('--teal'),buy=css('--buy');Chart.defaults.color=ink;Chart.defaults.font.family='Inter';Chart.defaults.font.size=11;
+ const X={grid:{display:false},ticks:{maxTicksLimit:6,maxRotation:0,autoSkip:true}},opt=(y,tip)=>({responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:false},tooltip:{callbacks:{label:tip}}},scales:{x:X,y}});
+ const mk=(id,cfg)=>{if(charts[id])charts[id].destroy();charts[id]=new Chart($(id),cfg)};
+ mk('ch',{type:'line',data:{labels:lab,datasets:[{label:'Estrategia',data:o.map(d=>d.be),borderColor:pink,borderWidth:2,pointRadius:0},{label:'DCA',data:o.map(d=>d.bd),borderColor:teal,borderDash:[5,4],borderWidth:2,pointRadius:0}]},options:opt({grid:{color:grid},beginAtZero:true,ticks:{callback:v=>n2(v)}},it=>it.dataset.label+': '+fb(it.raw)+' BTC')});
+ mk('cm',{type:'line',data:{labels:lab,datasets:[{label:'MVRV',data:o.map(d=>d.M),borderColor:css('--ink'),borderWidth:1.6,pointRadius:0},{label:'Umbral de venta',data:o.map(d=>d.sT),borderColor:pink,borderDash:[4,3],borderWidth:1.2,pointRadius:0,stepped:true},{label:'Umbral de recompra',data:o.map(d=>d.bT),borderColor:buy,borderDash:[4,3],borderWidth:1.2,pointRadius:0,stepped:true}]},options:opt({grid:{color:grid},suggestedMin:.4,suggestedMax:3},it=>it.dataset.label+': '+n2(it.raw))});
+ mk('cv',{type:'line',data:{labels:lab,datasets:[{label:'Estrategia',data:o.map(d=>d.vs),borderColor:pink,borderWidth:2,pointRadius:0},{label:'DCA',data:o.map(d=>d.vd),borderColor:teal,borderDash:[5,4],borderWidth:2,pointRadius:0},{label:'Aportado',data:o.map(d=>d.inv),borderColor:ink,borderDash:[1,3],borderWidth:1.5,pointRadius:0}]},options:opt({grid:{color:grid},ticks:{callback:v=>fk(v)}},it=>it.dataset.label+': '+fmt(it.raw))})}
+let st=null;try{st=JSON.parse(localStorage.getItem('btcsim2')||'null')}catch(e){}
+if(st&&Array.isArray(st.pts)&&st.pts.length===st.H+1){H=st.H;pts=st.pts;sel=st.sel;seed=st.seed||7;$('noise').checked=!!st.noise;$('hz').value=H;const t=st.set||{};if(t.ap!=null){$('ap').value=t.ap;$('b0').value=t.b0;$('yl').value=Math.round(t.yl*1000)/10;$('rp0').value=t.rp0;$('opt').checked=!!t.opt;$('pau').checked=t.pau!==false;$('na').value=t.na;$('dp').value=Math.round(t.dp*100)}}
+else pts=fromKeys(SC[0].k);
+chips();run();
+new ResizeObserver(()=>drawEd()).observe($('ed'));
+new MutationObserver(()=>run()).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+}
+</script>
+</body>
+</html>

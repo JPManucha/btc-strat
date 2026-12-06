@@ -1,0 +1,84 @@
+"""Comandos que podés mandarle al bot de Telegram para registrar operaciones o corregir el estado."""
+from __future__ import annotations
+
+import datetime as dt
+
+from . import pendientes
+from .reglas import anotar
+
+AYUDA = (
+    "<b>Comandos</b>\n"
+    "/estado — tu cartera y los umbrales\n"
+    "/pendientes — lo que falta confirmar\n"
+    "/hecho V250310 — confirmar una acción tal cual se recomendó\n"
+    "/hecho V250310 1450 0.018 — confirmarla con otro monto (USD, BTC)\n"
+    "/no V250310 — no la hiciste: deja de recordarla\n"
+    "/panel — te mando el panel (resumen, gráficos y simulador)\n"
+    "/compra 0.0123 1000 — registrar una compra (BTC, USD)\n"
+    "/venta 0.02 2500 — registrar una venta\n"
+    "/recompra 0.05 3000 — registrar una recompra con USDC\n"
+    "/ajustar btc 0.85 — corregir un valor (btc, usdc, maximo, deuda)\n"
+    "/prestamo saldado — dejar de vigilar el préstamo\n"
+    "También podés confirmar con los botones del mensaje o del mail."
+)
+
+CAMPOS = {"btc": "btc", "usdc": "usdc", "maximo": "btc_maximo", "deuda": "deuda_adelanto_usd"}
+
+
+def _num(s: str) -> float:
+    return float(s.replace(",", "."))
+
+
+def procesar(texto: str, estado: dict, aporte: float = 0.0) -> str:
+    """Aplica un comando al estado y devuelve la respuesta para el usuario."""
+    p = texto.split()
+    if not p:
+        return ""
+    cmd = p[0].lower().split("@")[0]
+    try:
+        if cmd in ("/start", "/ayuda", "/help"):
+            return AYUDA
+        if cmd == "/estado":
+            return "__ESTADO__"
+        if cmd == "/panel":
+            return "__PANEL__"
+        if cmd == "/pendientes":
+            pend = estado.get("pendientes", {})
+            if not pend:
+                return "No tenés nada pendiente de confirmar."
+            return "<b>Pendientes</b>\n" + "\n".join(
+                f"<code>{i}</code> {p['titulo']} — USD {p['usd']:,.0f} (vence {p['vence'][8:]}/{p['vence'][5:7]})"
+                for i, p in pend.items())
+        if cmd == "/hecho":
+            u = _num(p[2]) if len(p) > 2 else None
+            b = _num(p[3]) if len(p) > 3 else None
+            return pendientes.confirmar(p[1], estado, aporte, u, b, "telegram")
+        if cmd == "/no":
+            return pendientes.descartar(p[1], estado)
+        if cmd in ("/compra", "/venta", "/recompra"):
+            b, u = _num(p[1]), _num(p[2])
+            if cmd == "/compra":
+                estado["btc"] += b
+                estado["aportado_usd"] += u
+            elif cmd == "/venta":
+                estado["btc"] -= b
+                estado["usdc"] += u
+            else:
+                estado["btc"] += b
+                estado["usdc"] = max(0.0, estado["usdc"] - u)
+            estado["btc_maximo"] = max(estado["btc_maximo"], estado["btc"])
+            anotar(estado, dt.date.today(), cmd[1:], u, b, "manual")
+            return f"Registrado {cmd[1:]}: {b} BTC por USD {u:,.0f}. Ahora tenés {estado['btc']:.6f} BTC y USD {estado['usdc']:,.0f} en USDC."
+        if cmd == "/ajustar":
+            campo = CAMPOS[p[1].lower()]
+            estado[campo] = _num(p[2])
+            anotar(estado, dt.date.today(), "ajuste", 0, 0, f"{p[1].lower()} = {p[2]}")
+            if campo == "btc":
+                estado["btc_maximo"] = max(estado["btc_maximo"], estado["btc"])
+            return f"Ajustado {p[1]} = {estado[campo]}"
+        if cmd == "/prestamo" and len(p) > 1 and p[1].lower() == "saldado":
+            estado["prestamo_saldado"] = True
+            return "Listo: dejo de vigilar el préstamo."
+    except (IndexError, KeyError, ValueError):
+        return "No entendí el comando.\n\n" + AYUDA
+    return "Comando desconocido.\n\n" + AYUDA

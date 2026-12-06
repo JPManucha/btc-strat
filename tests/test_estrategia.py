@@ -1,0 +1,294 @@
+import copy
+import datetime as dt
+import json
+from pathlib import Path
+
+import pandas as pd
+import pytest
+import yaml
+
+from estrategia import comandos, mensajes, pendientes
+from estrategia.datos import leer_csv
+from estrategia.main import revisar
+from estrategia.reglas import (Indicadores, aplicar, condiciones_techo, evaluar_mes, evaluar_prestamo,
+                               evaluar_semana, indicadores, umbrales)
+
+RAIZ = Path(__file__).resolve().parent.parent
+CFG = yaml.safe_load((RAIZ / "config.yml").read_text("utf-8"))
+DF = leer_csv(str(RAIZ / "tests" / "btc_2015_2026.csv"))
+ESTADO0 = json.loads((RAIZ / "estado.json").read_text("utf-8"))
+
+
+def cfg(**cambios):
+    c = copy.deepcopy(CFG)
+    c["prestamo"]["activo"] = False
+    c["notificaciones"]["resumen_semanal"] = False
+    c["confirmacion"]["activa"] = False
+    c["pausa_aporte"]["activa"] = False
+    for k, v in cambios.items():
+        c[k] = v
+    return c
+
+
+def estado(**kw):
+    e = copy.deepcopy(ESTADO0)
+    e.update(kw)
+    return e
+
+
+# ------------------------------------------------------------------ umbrales
+@pytest.mark.parametrize("n,venta,recompra", [(1, 3.23, 1.00), (2, 2.60, 1.02), (3, 2.18, 1.06)])
+def test_umbrales_historicos(n, venta, recompra):
+    v, r = umbrales([5.88, 4.72, 3.96][:n], [0.56, 0.69, 0.75][:n], CFG)
+    assert v == pytest.approx(venta, abs=0.01)
+    assert r == pytest.approx(recompra, abs=0.01)
+
+
+def test_umbral_venta_nunca_baja_de_1_5_con_ciclos_chicos():
+    v, r = umbrales([5.88, 4.72, 3.96, 2.74, 1.9], [0.56, 0.69, 0.75, 0.8, 0.85], CFG)
+    assert v == pytest.approx(1.5)
+    assert 1.0 <= r <= 0.75 * v
+
+
+def test_umbrales_no_usan_el_techo_de_la_propia_epoca():
+    # en marzo de 2024 (época 2020) el techo 3,96 todavía no se conocía
+    ind = indicadores(DF, pd.Timestamp("2024-03-11"), cfg(), estado())
+    assert ind.venta == pytest.approx(2.60, abs=0.01)
+
+
+# ------------------------------------------------------------------ ventas
+def test_venta_en_zona_de_techo_marzo_2025():
+    e = estado(btc=1.0, btc_maximo=1.0)
+    ind = indicadores(DF, pd.Timestamp("2025-03-10"), cfg(), e)
+    acc = evaluar_semana(ind, ind.precio, cfg(), e)
+    assert [a.tipo for a in acc] == ["venta"]
+    assert acc[0].btc == pytest.approx(0.03)
+    assert all(c.cumple for c in acc[0].condiciones)
+
+
+def test_no_vende_fuera_de_la_ventana_del_halving():
+    e = estado(btc=1.0, btc_maximo=1.0)
+    ind = indicadores(DF, pd.Timestamp("2024-03-18"), cfg(), e)  # euforia pero época 2020 con ventana cerrada
+    assert not condiciones_techo(ind, cfg())[0].cumple
+    assert all(a.tipo != "venta" for a in evaluar_semana(ind, ind.precio, cfg(), e))
+
+
+def test_respeta_el_nucleo():
+    e = estado(btc=1.0, btc_maximo=2.0)   # ya está en el 50% del máximo
+    ind = indicadores(DF, pd.Timestamp("2025-03-10"), cfg(), e)
+    acc = evaluar_semana(ind, ind.precio, cfg(), e)
+    assert [a.tipo for a in acc] == ["aviso"]
+
+
+# ------------------------------------------------------------------ compras y recompras
+def test_compra_mensual_usa_todo_el_aporte():
+    e = estado()
+    ind = indicadores(DF, pd.Timestamp("2024-01-05"), cfg(), e)
+    acc = evaluar_mes(ind, 40000, cfg(), e)
+    assert [a.tipo for a in acc] == ["compra"]
+    assert acc[0].usd == CFG["aporte_mensual_usd"]
+
+
+def test_recompra_un_tercio_con_mvrv_bajo_el_umbral():
+    e = estado(usdc=3000.0)
+    ind = indicadores(DF, pd.Timestamp("2022-07-05"), cfg(), e)   # MVRV ≈ 0,9
+    acc = evaluar_mes(ind, ind.precio, cfg(), e)
+    rec = [a for a in acc if a.tipo == "recompra"]
+    assert rec and rec[0].usd == pytest.approx(1000, rel=1e-3)
+
+
+def test_red_de_seguridad_a_los_33_meses():
+    e = estado(usdc=6000.0)
+    ind = indicadores(DF, pd.Timestamp("2023-03-05"), cfg(), e)   # 33,8 meses post-halving 2020, MVRV > 1,02
+    assert ind.mvrv > ind.recompra and ind.meses_halving >= 33
+    rec = [a for a in evaluar_mes(ind, ind.precio, cfg(), e) if a.tipo == "recompra"]
+    assert rec and rec[0].usd == pytest.approx(1000, rel=1e-3)
+
+
+def test_adelanto_pagado_con_el_aporte():
+    e = estado(deuda_adelanto_usd=2500.0)
+    ind = indicadores(DF, pd.Timestamp("2024-01-05"), cfg(), e)
+    acc = evaluar_mes(ind, 40000, cfg(), e)
+    assert [(a.tipo, a.usd) for a in acc] == [("pago", 1000)]
+
+
+# ------------------------------------------------------------------ préstamo
+def test_alerta_del_prestamo():
+    c = copy.deepcopy(CFG)
+    acc = evaluar_prestamo(37000, c, dt.date(2026, 12, 20), estado())
+    assert any("salida" in a.titulo or "LTV" in a.titulo for a in acc)
+    assert evaluar_prestamo(60000, c, dt.date(2026, 12, 20), estado()) == []
+
+
+# ------------------------------------------------------------------ comandos
+def test_comandos_de_telegram():
+    e = estado(btc=0.5, btc_maximo=0.5)
+    assert "Registrado" in comandos.procesar("/venta 0,05 4000", e)
+    assert e["btc"] == pytest.approx(0.45) and e["usdc"] == pytest.approx(4000)
+    comandos.procesar("/ajustar maximo 0.6", e)
+    assert e["btc_maximo"] == 0.6
+    assert "No entendí" in comandos.procesar("/venta", e)
+
+
+# ------------------------------------------------------------------ mensaje
+def test_mensaje_explica_condiciones():
+    e = estado(btc=1.0, btc_maximo=1.0)
+    ind = indicadores(DF, pd.Timestamp("2025-03-10"), cfg(), e)
+    asunto, html_msg, texto = mensajes.armar("Revisión semanal", evaluar_semana(ind, ind.precio, cfg(), e), ind, ind.precio, e, cfg())
+    assert "Vender 3%" in asunto and "✅ Giro de tendencia" in html_msg and "<b>" not in texto
+
+
+# ------------------------------------------------------------------ reproducción histórica
+def reproducir(desde, hasta, aporte):
+    c = cfg(aporte_mensual_usd=aporte)
+    c["notificaciones"]["registro_automatico"] = True
+    e = estado()
+    for d in pd.date_range(desde, hasta):
+        if d not in DF.index:
+            continue
+        revisar(d.date(), DF, float(DF.loc[d, "precio"]), e, c)
+        e.pop("_ind", None)
+    p = float(DF["precio"].loc[:hasta].iloc[-1])
+    return e["btc"] + e["usdc"] / p
+
+
+@pytest.mark.parametrize("desde,hasta,esperado", [
+    ("2023-01-01", "2026-05-23", 1.3332),   # backtest: 17 ventas en 2025, sin recompras todavía
+    ("2019-01-01", "2022-12-31", 6.8627),   # backtest: ventas en 2021 y recompras en 2022
+])
+def test_reproduce_el_backtest(desde, hasta, esperado):
+    assert reproducir(desde, hasta, 1400) == pytest.approx(esperado, rel=0.02)
+
+
+# ------------------------------------------------------------------ confirmaciones
+def _con_confirmacion():
+    c = cfg()
+    c["confirmacion"]["activa"] = True
+    return c
+
+
+def test_accion_queda_pendiente_y_no_se_aplica_hasta_confirmar():
+    c, e = _con_confirmacion(), estado(btc=0.5, btc_maximo=0.5, ultima_semanal="2022-W27")
+    salidas = revisar(dt.date(2022, 7, 5), DF[DF.index < "2022-07-05"], 20000, e, c, {"mensual"})
+    compra = salidas[0][1][0]
+    assert compra.id == "C220705" and e["btc"] == 0.5 and "C220705" in e["pendientes"]
+    r = comandos.procesar("/hecho C220705", e, 1000)
+    assert "Registrado" in r and e["btc"] == pytest.approx(0.55) and not e["pendientes"]
+
+
+def test_recuerda_cada_dia_y_vence():
+    c, e = _con_confirmacion(), estado(btc=0.5, btc_maximo=0.5, ultima_semanal="2022-W27")
+    d = DF[DF.index < "2022-07-05"]
+    revisar(dt.date(2022, 7, 5), d, 20000, e, c, {"mensual"})
+    s2 = revisar(dt.date(2022, 7, 6), d, 20000, e, c)
+    rec = [x for t, acc in s2 if t.startswith("Recordatorio") for x in acc]
+    assert rec and rec[0].id == "C220705"
+    assert not any(t.startswith("Recordatorio") for t, _ in revisar(dt.date(2022, 7, 6), d, 20000, e, c))
+    s3 = revisar(dt.date(2022, 8, 1), d, 20000, e, c)
+    venc = [x for t, acc in s3 for x in acc if x.tipo == "aviso"]
+    assert venc and "venció" in venc[0].motivo and not e["pendientes"]
+
+
+def test_confirmar_con_otro_monto_y_descartar():
+    e = estado(btc=1.0, btc_maximo=1.0, usdc=0)
+    pendientes.crear([__import__("estrategia.reglas", fromlist=["Accion"]).Accion("venta", "Vender 3%", 3000, 0.03)],
+                     dt.date(2025, 3, 10), e)
+    assert pendientes.interpretar("[BTC] HECHO V250310\nusd=2.900\nbtc=0,029") == ("hecho", "V250310", 2900.0, 0.029)
+    assert pendientes.interpretar("[BTC] NO V250310\nNo lo hice.")[0] == "no"
+    pendientes.confirmar("V250310", e, 1000, 2900.0, 0.029)
+    assert e["btc"] == pytest.approx(0.971) and e["usdc"] == pytest.approx(2900)
+    pendientes.crear([__import__("estrategia.reglas", fromlist=["Accion"]).Accion("compra", "Compra", 1000, 0.01)],
+                     dt.date(2025, 4, 5), e)
+    assert "No te la vuelvo" in comandos.procesar("/no C250405", e) and e["btc"] == pytest.approx(0.971)
+
+
+def test_mail_y_telegram_tienen_botones():
+    c, e = _con_confirmacion(), estado(btc=0.5, btc_maximo=0.5, ultima_semanal="2022-W27")
+    salidas = revisar(dt.date(2022, 7, 5), DF[DF.index < "2022-07-05"], 20000, e, c, {"mensual"})
+    t, acc = salidas[0]
+    html_mail = mensajes.email(t, acc, e["_ind"], 20000, e, c, "bot@gmail.com")
+    assert "mailto:bot@gmail.com?subject=%5BBTC%5D%20HECHO%20C220705" in html_mail
+    assert mensajes.botones(acc)[0][0]["callback_data"] == "ok:C220705"
+
+
+def test_lee_confirmaciones_del_mail(monkeypatch):
+    from email.mime.text import MIMEText
+    from estrategia import notificar
+
+    def mail(de, asunto, cuerpo, mid):
+        m = MIMEText(cuerpo, "plain", "utf-8")
+        m["From"], m["Subject"], m["Message-ID"] = de, asunto, mid
+        return m.as_bytes()
+
+    buzones = {
+        "INBOX": [mail("Yo <yo@gmail.com>", "[BTC] HECHO V250310", "usd=2900\nbtc=0.029", "<1>"),
+                  mail("otro@spam.com", "[BTC] HECHO V250310", "", "<2>"),
+                  mail("yo@gmail.com", "⚠️ BTC: Vender 3%", "", "<3>")],
+        "[Gmail]/Enviados": [mail("yo@gmail.com", "[BTC] NO C250405", "No lo hice.", "<4>")],
+    }
+
+    class FakeIMAP:
+        def __init__(self, host): self.sel = None
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def login(self, u, p): pass
+        def list(self): return "OK", [b'(\\HasNoChildren) "/" "INBOX"', b'(\\HasNoChildren \\Sent) "/" "[Gmail]/Enviados"']
+        def select(self, c, readonly=False): self.sel = c.strip('"'); return "OK", [b"1"]
+        def search(self, *a): return "OK", [" ".join(str(i + 1) for i in range(len(buzones[self.sel]))).encode()]
+        def fetch(self, n, q): return "OK", [(b"", buzones[self.sel][int(n) - 1])]
+
+    monkeypatch.setattr(notificar.imaplib, "IMAP4_SSL", FakeIMAP)
+    for k, v in {"SMTP_USER": "yo@gmail.com", "SMTP_HOST": "smtp.gmail.com", "SMTP_PASS": "x", "EMAIL_TO": "yo@gmail.com"}.items():
+        monkeypatch.setenv(k, v)
+    r = notificar.leer_confirmaciones_mail(["<4>"])
+    assert [m for m, _ in r] == ["<1>"]
+    assert pendientes.interpretar(r[0][1]) == ("hecho", "V250310", 2900.0, 0.029)
+    assert [m for m, _ in notificar.leer_confirmaciones_mail([])] == ["<1>", "<4>"]
+
+
+def test_panel_con_historial_y_simulador():
+    from estrategia import panel
+    c, e = cfg(), estado(ultima_semanal="2022-W27")
+    for d in pd.date_range("2022-07-05", "2022-10-10"):
+        revisar(d.date(), DF[DF.index < d], float(DF[DF.index < d].precio.iloc[-1]), e, c)
+    ind = e.pop("_ind")
+    assert [h["tipo"] for h in e["historial"]].count("compra") == 4
+    h = panel.generar(DF[DF.index < "2022-10-10"], e, c, ind, 19000, dt.date(2022, 10, 10))
+    assert "Pasos ejecutados" in h and "Tus BTC en el tiempo" in h and "const SIM=" in h
+    assert "__SEED__" not in h and "<\\/script>" in h
+
+
+
+# ------------------------------------------------------------------ pausa de techo
+def _replay(c, desde, hasta):
+    e = estado()
+    for d in pd.date_range(desde, hasta):
+        sub = DF[DF.index < d]
+        revisar(d.date(), sub, float(sub.precio.iloc[-1]), e, c)
+    return e
+
+
+def test_pausa_de_techo_guarda_el_aporte_despues_de_vender_y_termina_en_el_piso():
+    c = cfg()
+    c["pausa_aporte"]["activa"] = True
+    e = _replay(c, "2020-05-11", "2024-04-01")
+    tipos = [(h["fecha"][:7], h["tipo"]) for h in e["historial"]]
+    guardados = [f for f, t in tipos if t == "guardar"]
+    primera_venta = min(f for f, t in tipos if t == "venta")
+    primera_recompra = min(f for f, t in tipos if t == "recompra")
+    assert guardados and min(guardados) >= primera_venta and max(guardados) < primera_recompra
+    assert len(guardados) == 15
+    # mismo resultado que el backtest de la variante E (BTC + USDC al precio final)
+    p = float(DF[DF.index < "2024-04-01"].precio.iloc[-1])
+    assert e["btc"] + e["usdc"] / p == pytest.approx(2.5964, rel=0.002)
+
+
+def test_sin_ventas_no_hay_pausa():
+    c = cfg()
+    c["pausa_aporte"]["activa"] = True
+    e = estado(btc=0.5, btc_maximo=0.5, epoca_actual="2020", ventas_ciclo_actual=0)
+    acc = evaluar_mes(indicadores(DF, pd.Timestamp("2021-04-05"), c, e), 58000, c, e)
+    assert [a.tipo for a in acc] == ["compra"]
+    e["ventas_ciclo_actual"] = 2
+    acc = evaluar_mes(indicadores(DF, pd.Timestamp("2021-04-05"), c, e), 58000, c, e)
+    assert [a.tipo for a in acc] == ["guardar"] and "Pausa de techo" in acc[0].motivo
