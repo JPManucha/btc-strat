@@ -333,3 +333,21 @@ def aplicar(acciones: list[Accion], estado: dict, aporte: float, fecha=None, ori
         if fecha is not None:
             anotar(estado, fecha, a.tipo, a.usd, a.btc, origen, a.id)
     estado["btc_maximo"] = max(estado["btc_maximo"], estado["btc"])
+
+
+def condiciones_compra(ind: Indicadores, cfg: dict, estado: dict) -> list[Condicion]:
+    """Qué decide las compras: el aporte mensual y la recompra con los USDC (piso o red de seguridad)."""
+    r = cfg["recompra"]
+    usdc = estado.get("usdc", 0.0)
+    pausa = en_pausa(estado)
+    return [
+        Condicion("Compra mensual", not pausa,
+                  ("en pausa de techo: el aporte se guarda en USDC hasta la zona de recompra" if pausa else
+                   f"USD {fm(cfg['aporte_mensual_usd'])} el día {cfg.get('dia_de_aporte', 5)} de cada mes")),
+        Condicion("Zona de piso", ind.mvrv < ind.recompra,
+                  f"MVRV {fm(ind.mvrv, 2)} (recompra debajo de {fm(ind.recompra, 2)})"),
+        Condicion("USDC para recomprar", usdc > 1,
+                  f"USD {fm(usdc)} en USDC" if usdc > 1 else "no tenés USDC guardados"),
+        Condicion("Red de seguridad", ind.meses_halving >= r["red_seguridad_meses"],
+                  f"{fm(ind.meses_halving, 1)} meses desde el halving (red desde el mes {r['red_seguridad_meses']})"),
+    ]

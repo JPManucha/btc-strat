@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .reglas import Indicadores, condiciones_techo, epoca, halvings
+from .reglas import Indicadores, condiciones_compra, condiciones_techo, epoca, halvings
 from .mensajes import confirmador, fase
 from . import salud
 
@@ -32,6 +32,11 @@ AYUDA = {
     "fase": "En qué etapa del ciclo está la estrategia y qué hace en esta etapa.",
     "ciclo": "Bitcoin repite un ciclo de unos 4 años entre halvings. Históricamente el techo llegó entre 10 y 24 meses después del halving: solo en esa ventana se vende.",
     "condiciones": "Para vender 3% de los BTC (cada lunes) tienen que cumplirse las cuatro a la vez.",
+    "condiciones_compra": "La compra mensual corre siempre, salvo en la pausa de techo. La recompra con los USDC se hace si tenés USDC y estás en zona de piso (1/3 por mes) o, desde el mes de la red de seguridad, de a 1/6 por mes.",
+    "Compra mensual": "El aporte mensual se compra en BTC el día fijado. Desde la primera venta del ciclo hasta la zona de piso se guarda en USDC (pausa de techo).",
+    "Zona de piso": "MVRV debajo del umbral de recompra del ciclo: el mercado está cerca de su costo promedio. Ahí se recompra 1/3 de los USDC por mes.",
+    "USDC para recomprar": "Las recompras usan los USDC que juntaste vendiendo y en la pausa de techo. Sin USDC no hay nada que recomprar.",
+    "Red de seguridad": "Si el piso no llega, desde este mes del ciclo se recompra 1/6 de los USDC por mes para no quedar afuera del próximo ciclo.",
     "Ventana del halving": "Que estemos entre 10 y 24 meses después del último halving, cuando históricamente estuvieron los techos.",
     "Euforia reciente": "Que el MVRV haya superado el umbral de venta en algún momento de los últimos 90 días.",
     "Cerca del máximo": "Que el precio de ayer esté a menos de 25% del máximo de los últimos 6 meses: no se vende después de que ya cayó fuerte.",
@@ -150,6 +155,9 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     conds = condiciones_techo(ind, cfg)
     filas_c = "".join(f"<li>{'✅' if c.cumple else '❌'} <b>{e(c.nombre)}</b>{info(AYUDA.get(c.nombre, ''))}<br><span>{e(c.detalle)}</span></li>"
                       for c in conds)
+    conds_k = condiciones_compra(ind, cfg, estado)
+    filas_k = "".join(f"<li>{'✅' if c.cumple else '❌'} <b>{e(c.nombre)}</b>{info(AYUDA.get(c.nombre, ''))}<br><span>{e(c.detalle)}</span></li>"
+                      for c in conds_k)
     hacia_venta = ind.venta / ind.mvrv - 1
     hacia_recompra = ind.recompra / ind.mvrv - 1
     if ind.mvrv < ind.recompra:
@@ -171,7 +179,7 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
              f"<span class='r'><b>Próximo halving ≈ {fmes(h1)}</b><br>faltan {fm(falta, 1)} meses</span></div>"
              f"<div class='bar'><div class='done' style='width:{pos:.1%}'></div>"
              f"<div class='win' style='left:{a / total:.1%};width:{(b - a) / total:.1%}' title='Ventana de venta'></div>"
-             f"<div class='now' style='left:{pos:.1%}'><span>hoy</span></div></div>"
+             f"<div class='now' style='left:{pos:.1%}'><span class='{'a0' if pos < .08 else 'a1' if pos > .92 else ''}'>hoy</span></div></div>"
              f"<div class='barl'><span style='left:{(a + b) / 2 / total:.1%}'>ventana de venta (meses {a}–{b})</span></div></div>")
     rp = precio / ind.mvrv if ind.mvrv else 0
     conf = confirmador(estado, cfg)
@@ -185,12 +193,13 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     mercado = (f"<div class='card'><h2>Mercado hoy</h2>"
                f"<div class='kv'><div><span>BTC{info(AYUDA['BTC'])}</span><b>USD {fm(precio)}</b></div>"
                f"<div><span>MVRV{info(AYUDA['MVRV'].format(rp=fm(rp)))}</span><b>{fm(ind.mvrv, 2)}</b></div>"
-               f"<div><span>Vende con MVRV ≥{info(AYUDA['venta'].format(usd=fm(ind.venta * rp)))}</span><b>{fm(ind.venta, 2)}</b></div>"
-               f"<div><span>Recompra con MVRV &lt;{info(AYUDA['recompra'].format(usd=fm(ind.recompra * rp)))}</span><b>{fm(ind.recompra, 2)}</b></div>"
+               f"<div><span>Venta: MVRV ≥{info(AYUDA['venta'].format(usd=fm(ind.venta * rp)))}</span><b>{fm(ind.venta, 2)}</b></div>"
+               f"<div><span>Recompra: MVRV &lt;{info(AYUDA['recompra'].format(usd=fm(ind.recompra * rp)))}</span><b>{fm(ind.recompra, 2)}</b></div>"
                + tarjeta_rr + "</div>"
                f"<p class='fase'>{e(fase(ind, cfg, estado))}{info(AYUDA['fase'])}</p><p>{dist}</p>"
                f"<h3>Ciclo de halving{info(AYUDA['ciclo'])}</h3>{barra}"
-               f"<h3>Condiciones de venta{info(AYUDA['condiciones'])}</h3><ul class='conds'>{filas_c}</ul></div>")
+               f"<h3>Condiciones de venta{info(AYUDA['condiciones'])}</h3><ul class='conds'>{filas_c}</ul>"
+               f"<h3>Condiciones de compra y recompra{info(AYUDA['condiciones_compra'])}</h3><ul class='conds'>{filas_k}</ul></div>")
 
     # ---- gráficos
     d2 = df[df.index >= pd.Timestamp(hoy) - pd.Timedelta(days=1830)].dropna()  # 5 años; se ven 2 por defecto
@@ -303,16 +312,16 @@ nav button.on{{background:var(--s);color:var(--t)}}
 .card{{background:var(--s);border:1px solid var(--line);border-radius:12px;padding:14px 16px;position:relative}}
 .g2>.card,.col>.card{{margin:0}}.solo{{margin-top:12px}}
 h2{{font-size:17px;margin:0 0 8px}}h3{{font-size:14px;margin:16px 0 6px}}
-.kv{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}.kv div{{background:#f9fafb;border-radius:8px;padding:8px 10px}}
-.rrc{{grid-column:1/-1}}.rrc.ok{{background:#e8f7f1!important}}.rrc em{{display:block;font-style:normal;font-size:13px;color:var(--t2)}}.rrc.ok em{{color:#00664f}}
-.kv span{{display:block;font-size:12px;color:var(--t2)}}.kv b{{font-size:18px;font-variant-numeric:tabular-nums}}
+.kv{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}.kv>div{{background:#f9fafb;border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;justify-content:space-between;gap:2px;min-height:62px}}.kv>div.rrc{{min-height:0}}
+.rrc{{grid-column:1/-1;grid-row:span 1}}.rrc.ok{{background:#e8f7f1!important}}.rrc em{{display:block;font-style:normal;font-size:13px;color:var(--t2)}}.rrc.ok em{{color:#00664f}}
+.kv>div>span{{display:block;font-size:12px;color:var(--t2);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}.kv>div.rrc>span{{white-space:normal}}.kv b{{font-size:18px;font-variant-numeric:tabular-nums}}
 .fase{{background:#fff7e6;color:#7a4b00;border-radius:8px;padding:8px 10px}}.mut{{color:var(--t2)}}
 .cl{{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--t2)}}.cl b{{color:var(--t)}}.cl .r{{text-align:right}}
-.bar{{position:relative;height:12px;background:#e5e7eb;border-radius:6px;margin:10px 0 4px}}
+.bar{{position:relative;height:12px;background:#e5e7eb;border-radius:6px;margin:28px 0 4px}}
 .done{{position:absolute;left:0;top:0;bottom:0;background:#cfd8e3;border-radius:6px}}
 .win{{position:absolute;top:0;bottom:0;background:rgba(244,114,48,.35);border-radius:4px}}
 .now{{position:absolute;top:-5px;width:4px;height:22px;margin-left:-2px;background:#191919;border-radius:2px}}
-.now span{{position:absolute;top:-17px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:700}}
+.now span{{position:absolute;top:-19px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:700;background:#191919;color:#fff;padding:1px 6px;border-radius:4px;line-height:14px;white-space:nowrap}}.now span.a0{{left:-2px;transform:none}}.now span.a1{{left:auto;right:-2px;transform:none}}
 .barl{{position:relative;height:16px;font-size:11px;color:var(--sell)}}.barl span{{position:absolute;transform:translateX(-50%);white-space:nowrap}}
 .conds{{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}}
 .conds li{{background:#f9fafb;border-radius:8px;padding:8px 10px;font-size:14px}}.conds span{{color:var(--t2);font-size:13px}}
@@ -326,8 +335,7 @@ h2{{font-size:17px;margin:0 0 8px}}h3{{font-size:14px;margin:16px 0 6px}}
 .chart svg{{touch-action:pan-y;cursor:grab}}.chart svg:active{{cursor:grabbing}}.chart .eje{{cursor:ns-resize}}
 .i{{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;margin-left:5px;border-radius:50%;background:#e5e7eb;color:#555;font:700 10px/1 Georgia,serif;font-style:italic;cursor:help;position:relative;vertical-align:1px;text-transform:none;letter-spacing:0}}
 .i:hover,.i:focus{{background:#191919;color:#fff;outline:none}}.kv span.i{{display:inline-flex;font-size:10px;color:#555}}.kv span.i:hover,.kv span.i:focus{{color:#fff}}
-.i.izq::after{{left:-6px!important;transform:none!important}}.i.der::after{{left:auto!important;right:-6px;transform:none!important}}
-.i:hover::after,.i:focus::after{{content:attr(data-tip);position:absolute;z-index:30;left:50%;top:calc(100% + 8px);transform:translateX(-50%);width:max-content;max-width:min(300px,80vw);background:#111827;color:#fff;font:400 13px/1.4 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-style:normal;padding:8px 10px;border-radius:8px;white-space:normal;box-shadow:0 6px 20px rgba(0,0,0,.18);text-align:left}}
+.i:hover::after,.i:focus::after{{content:attr(data-tip);position:absolute;z-index:30;left:var(--tx,-6px);top:calc(100% + 8px);width:var(--tw,max-content);max-width:min(300px,calc(100vw - 16px));box-sizing:border-box;background:#111827;color:#fff;font:400 13px/1.4 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-style:normal;padding:8px 10px;border-radius:8px;white-space:normal;box-shadow:0 6px 20px rgba(0,0,0,.18);text-align:left}}
 .ayuda{{font-size:12px;color:var(--t2);margin:4px 0 0}}
 .tip{{position:absolute;pointer-events:none;background:#111827;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;white-space:nowrap;display:none;z-index:5}}
 table{{width:100%;border-collapse:collapse;font-size:14px}}td,th{{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}}
@@ -360,7 +368,10 @@ footer{{text-align:center;color:var(--t2);font-size:12px;margin:14px 0 24px}}
 </main>
 <script>
 const SIM={sim};
-document.querySelectorAll('.i').forEach(el=>{{const lado=()=>{{const r=el.getBoundingClientRect(),w=innerWidth;el.classList.toggle('izq',r.left<w*0.45);el.classList.toggle('der',r.left>=w*0.45)}};el.addEventListener('pointerenter',lado);el.addEventListener('focus',lado)}});
+// tooltips: se ubican dentro de la pantalla (en celular ocupan casi todo el ancho)
+document.querySelectorAll('.i').forEach(el=>{{const lado=()=>{{const r=el.getBoundingClientRect(),W=document.documentElement.clientWidth,
+  w=Math.min(300,W-16),x=Math.min(Math.max(8,r.left+r.width/2-w/2),W-8-w);el.style.setProperty('--tw',w+'px');el.style.setProperty('--tx',(x-r.left)+'px')}};
+  el.addEventListener('pointerenter',lado);el.addEventListener('pointerdown',lado);el.addEventListener('focus',lado)}});
 const sim=document.getElementById('sim');
 function ajustar(){{try{{const d=sim.contentDocument;if(d&&d.body)sim.style.height=Math.max(600,d.documentElement.scrollHeight)+'px'}}catch(e){{}}}}
 sim.addEventListener('load',()=>{{ajustar();try{{new ResizeObserver(ajustar).observe(sim.contentDocument.body)}}catch(e){{setInterval(ajustar,1000)}}}});
@@ -379,17 +390,19 @@ const fy={usd:v=>v>=1e6?nf(v/1e6,2)+'M':v>=1000?nf(v/1000,v<1e4?1:0)+'k':nf(v,0)
 const fd=t=>{const d=new Date(t);return d.getDate()+'/'+(d.getMonth()+1)+'/'+d.getFullYear()};
 const SPECS=[...document.querySelectorAll('script.spec')].map(s=>JSON.parse(s.textContent));
 const XR={},YV={};   // rango de fechas por grupo (precio y MVRV van juntos) y escala Y por gráfico
-const RANGOS=[['3M',91],['6M',182],['1A',365],['2A',730],['5A',1830]];
-function inicio(S){const t0=S.t[0],t1=S.t[S.t.length-1];return{a:S.dias?Math.max(t0,t1-S.dias*DIA):t0,b:t1}}
+const RANGOS=[['1S',7],['1M',30],['3M',91],['6M',182],['1A',365],['2A',730],['5A',1830]];
+// fin del eje: último dato o última operación (las operaciones de hoy pueden ser posteriores al último dato)
+function fin(S){return Math.max(...SPECS.filter(Z=>Z.grupo===S.grupo).flatMap(Z=>[Z.t[Z.t.length-1],...Z.mk.map(m=>m.t)]))}
+function inicio(S){const t0=S.t[0],t1=fin(S);return{a:S.dias?Math.max(t0,t1-S.dias*DIA):t0,b:t1}}
 function barra(S){
   const box=document.getElementById(S.id);if(box.previousElementSibling&&box.previousElementSibling.classList.contains('tb'))return;
   const tb=document.createElement('div');tb.className='tb';
-  const span=(S.t[S.t.length-1]-S.t[0])/DIA;
+  const span=(fin(S)-S.t[0])/DIA;
   let h=RANGOS.filter(r=>r[1]<span*1.05).map(r=>`<button data-d="${r[1]}">${r[0]}</button>`).join('')+'<button data-d="all">Todo</button>';
   if(S.fmt==='usd')h+=`<button class="lg">${S.log?'Escala: log':'Escala: lineal'}</button>`;
   h+=`<span class="ym"><input type="number" class="ymin" placeholder="Y mín" step="any"><input type="number" class="ymax" placeholder="Y máx" step="any"></span><button class="rs" title="Volver a la vista inicial">↺</button>`;
   tb.innerHTML=h;box.parentNode.insertBefore(tb,box);
-  tb.onclick=ev=>{const b=ev.target.closest('button');if(!b)return;const g=S.grupo,t1=S.t[S.t.length-1];
+  tb.onclick=ev=>{const b=ev.target.closest('button');if(!b)return;const g=S.grupo,t1=fin(S);
     if(b.dataset.d){XR[g]={a:b.dataset.d==='all'?S.t[0]:Math.max(S.t[0],t1-b.dataset.d*DIA),b:t1}}
     else if(b.classList.contains('lg')){YV[S.id].log=!YV[S.id].log;b.textContent=YV[S.id].log?'Escala: log':'Escala: lineal'}
     else if(b.classList.contains('rs')){XR[g]=inicio(S);YV[S.id]={log:S.log,min:null,max:null};tb.querySelector('.ymin').value='';tb.querySelector('.ymax').value='';const l=tb.querySelector('.lg');if(l)l.textContent=S.log?'Escala: log':'Escala: lineal'}
@@ -397,7 +410,7 @@ function barra(S){
   tb.querySelectorAll('input').forEach(i=>i.oninput=()=>{const v=parseFloat(i.value);YV[S.id][i.classList.contains('ymin')?'min':'max']=isNaN(v)?null:v;dibujar(S)});
 }
 function marcar(g){SPECS.filter(S=>S.grupo===g).forEach(S=>{const box=document.getElementById(S.id),tb=box.previousElementSibling;if(!tb)return;
-  const r=XR[g],t1=S.t[S.t.length-1],d=Math.round((r.b-r.a)/DIA);
+  const r=XR[g],t1=fin(S),d=Math.round((r.b-r.a)/DIA);
   tb.querySelectorAll('[data-d]').forEach(b=>b.classList.toggle('on',Math.abs(r.b-t1)<2*DIA&&(b.dataset.d==='all'?Math.abs(r.a-S.t[0])<2*DIA:Math.abs(d-b.dataset.d)<3)))})}
 const redibujar=g=>SPECS.filter(S=>S.grupo===g).forEach(dibujar);
 function dibujar(S){
@@ -412,7 +425,7 @@ function dibujar(S){
   if(log){lo=Math.max(lo*.94,1e-6);hi*=1.06}else{const p=(hi-lo)*.08||Math.abs(hi)*.05||1;lo=lo>=0?Math.max(0,lo-p):lo-p;hi+=p}
   if(Yv.min!=null)lo=log?Math.max(Yv.min,1e-6):Yv.min;if(Yv.max!=null)hi=Yv.max;if(hi<=lo)hi=lo*1.1+1e-6;
   S._lo=lo;S._hi=hi;const ph=H-mb-mt;
-  const X=t=>ml+(t-R.a)/((R.b-R.a)||1)*pw;
+  const X=t=>ml+6+(t-R.a)/((R.b-R.a)||1)*(pw-14);
   const Y=v=>log?H-mb-(Math.log(Math.max(v,1e-9))-Math.log(lo))/(Math.log(hi)-Math.log(lo))*(H-mb-mt):H-mb-(v-lo)/((hi-lo)||1)*(H-mb-mt);
   let o=`<defs><clipPath id="c-${S.id}"><rect x="${ml}" y="${mt-4}" width="${pw}" height="${H-mb-mt+8}"/></clipPath></defs>`,tk=[];
   if(log){for(let e=-2;e<9;e++)for(const k of [1,2,5]){const v=k*10**e;if(v>=lo&&v<=hi)tk.push(v)}if(tk.length<3){tk=[];const n=4;for(let i=0;i<=n;i++)tk.push(Math.exp(Math.log(lo)+(Math.log(hi)-Math.log(lo))*i/n))}}
@@ -430,8 +443,8 @@ function dibujar(S){
   o+=`<g clip-path="url(#c-${S.id})">`;
   S.s.forEach(z=>{let p='',prev=null;for(let i=Math.max(0,i0-1);i<=Math.min(S.t.length-1,i1+1);i++){const v=z.v[i];if(v==null)continue;const x=X(S.t[i]),y=Y(v);if(S.step&&prev!==null)p+=`${x.toFixed(1)},${prev.toFixed(1)} `;p+=`${x.toFixed(1)},${y.toFixed(1)} `;prev=y}
     o+=`<polyline points="${p}" fill="none" stroke="${z.c}" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"${z.d?` stroke-dasharray="${z.d}"`:''}/>`});
-  S.mk.forEach(m=>{if(m.t<R.a||m.t>R.b)return;o+=`<circle cx="${X(m.t)}" cy="${Y(m.y)}" r="4" fill="${m.c}" stroke="#fff" stroke-width="1.5"><title>${m.txt}</title></circle>`});
   o+='</g>';
+  S.mk.forEach(m=>{if(m.t<R.a||m.t>R.b||m.y<lo||m.y>hi)return;o+=`<circle cx="${X(m.t)}" cy="${Y(m.y)}" r="4" fill="${m.c}" stroke="#fff" stroke-width="1.5"><title>${m.txt}</title></circle>`});
   if(S.s.length>1){const lb=[];S.s.forEach(z=>{let u=null;for(let i=i1;i>=i0;i--)if(z.v[i]!=null){u=z.v[i];break}
       if(u!=null&&u>=lo&&u<=hi)lb.push({y:Y(u),n:z.n,c:z.c})});
     lb.sort((a,b)=>a.y-b.y);for(let i=1;i<lb.length;i++)lb[i].y=Math.max(lb[i].y,lb[i-1].y+13);
@@ -449,16 +462,16 @@ function instalar(S,box,svg){
   const tip=box.querySelector('.tip'),dec=S.fmt==='btc'?6:S.fmt==='mvrv'?2:0,pre=S.fmt==='usd'?'USD ':'';
   const C=()=>S._c,cross=()=>svg.querySelector('.cross');
   const ocultar=()=>{const c=cross();if(c)c.setAttribute('visibility','hidden');tip.style.display='none'};
-  const mostrar=(x,yy)=>{const c=C();if(x<c.ml||x>c.W-c.mr)return ocultar();const t=c.R.a+(x-c.ml)/c.pw*(c.R.b-c.R.a);let i=c.i0,b=1e18;
+  const mostrar=(x,yy)=>{const c=C();if(x<c.ml||x>c.W-c.mr)return ocultar();const t=c.R.a+(x-c.ml-6)/(c.pw-14)*(c.R.b-c.R.a);let i=c.i0,b=1e18;
     for(let k=Math.max(0,c.i0-1);k<=Math.min(S.t.length-1,c.i1+1);k++){const dx=Math.abs(S.t[k]-t);if(dx<b){b=dx;i=k}}
     const cr=cross();cr.setAttribute('x1',c.X(S.t[i]));cr.setAttribute('x2',c.X(S.t[i]));cr.setAttribute('visibility','visible');
     tip.innerHTML='<b>'+fd(S.t[i])+'</b>'+S.s.map(z=>'<br>'+z.n+': '+pre+nf(z.v[i],dec)).join('');tip.style.display='block';
-    let L=x+12;if(L+tip.offsetWidth>c.W)L=x-tip.offsetWidth-12;tip.style.left=L+'px';tip.style.top=Math.max(0,yy-30)+'px'};
+    let L=x+12;if(L+tip.offsetWidth>c.W)L=x-tip.offsetWidth-12;L=Math.max(0,Math.min(L,c.W-tip.offsetWidth));tip.style.left=L+'px';tip.style.top=Math.max(0,yy-30)+'px'};
   // Interacción (mouse y dedos):
   //  · rueda: zoom de fechas · Shift+rueda o rueda sobre el eje de precios: zoom de precio
   //  · arrastrar: mover fechas (con mouse también el precio) · arrastrar sobre el eje: estirar la escala
   //  · pellizco: horizontal = fechas, vertical = precio · doble clic / doble toque: volver
-  const lim=(a,b)=>{const t0=S.t[0],t1=S.t[S.t.length-1],min=Math.min(14*DIA,t1-t0);let w=Math.max(min,Math.min(b-a,t1-t0));if(a<t0){a=t0}if(a+w>t1){a=t1-w}return{a,b:a+w}};
+  const lim=(a,b)=>{const t0=S.t[0],t1=fin(S),min=Math.min(4*DIA,t1-t0);let w=Math.max(min,Math.min(b-a,t1-t0));if(a<t0){a=t0}if(a+w>t1){a=t1-w}return{a,b:a+w}};
   const aplicar=r=>{XR[S.grupo]=r;marcar(S.grupo);redibujar(S.grupo)};
   const T=v=>C().log?Math.log(Math.max(v,1e-9)):v,Ti=u=>C().log?Math.exp(u):u;
   const tbInputs=(l0,h0)=>{const tb=box.previousElementSibling;if(!tb||!tb.classList.contains('tb'))return;
@@ -469,7 +482,7 @@ function instalar(S,box,svg){
   const volver=()=>{YV[S.id].min=YV[S.id].max=null;tbInputs(null,null);aplicar(inicio(S))};
   svg.addEventListener('wheel',ev=>{ev.preventDefault();const c=C(),r=svg.getBoundingClientRect(),x=ev.clientX-r.left,y=ev.clientY-r.top,f=ev.deltaY>0?1.25:0.8;
     if(ev.shiftKey||x<c.ml){zoomY(f,Math.min(Math.max(y,c.mt),c.H-c.mb),S._lo,S._hi);return}
-    const R=c.R,t=R.a+(Math.min(Math.max(x,c.ml),c.W-c.mr)-c.ml)/c.pw*(R.b-R.a);aplicar(lim(t-(t-R.a)*f,t+(R.b-t)*f))},{passive:false});
+    const R=c.R,t=R.a+(Math.min(Math.max(x,c.ml+6),c.W-c.mr-8)-c.ml-6)/(c.pw-14)*(R.b-R.a);aplicar(lim(t-(t-R.a)*f,t+(R.b-t)*f))},{passive:false});
   const pts=new Map();let ini=null,ult=0;
   const foto=()=>{const p=[...pts.values()].map(q=>({...q}));return{R:{...XR[S.grupo]},lo:S._lo,hi:S._hi,p,eje:p.length?p[0].x<C().ml:false}};
   svg.addEventListener('pointerdown',ev=>{const r=svg.getBoundingClientRect();svg.setPointerCapture(ev.pointerId);

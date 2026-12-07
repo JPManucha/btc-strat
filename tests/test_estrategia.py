@@ -516,3 +516,29 @@ def test_cli_recuerda_la_revision_con_el_texto_para_la_ia(tmp_path, capsys):
     assert "sin revisar" in (tmp_path / "p.html").read_text("utf-8")
     assert main(args + ["--fecha", "2025-03-07"]) == 0                          # a los 2 días todavía no
     assert "Recordatorio — revisión del modelo" not in capsys.readouterr().out
+
+
+def test_condiciones_de_compra_y_recompra():
+    from estrategia.reglas import condiciones_compra
+    c = cfg()
+    ind = indicadores(DF, pd.Timestamp("2022-12-01"), c, estado())                # piso de 2022
+    k = {x.nombre: x.cumple for x in condiciones_compra(ind, c, estado(usdc=3000))}
+    assert k == {"Compra mensual": True, "Zona de piso": True, "USDC para recomprar": True, "Red de seguridad": False}
+    e = estado(usdc=0, epoca_actual="2020", ventas_ciclo_actual=2, pausa={"epoca": "2020", "desde": "2021-11-01"})
+    k = {x.nombre: (x.cumple, x.detalle) for x in condiciones_compra(ind, c, e)}
+    assert k["Compra mensual"][0] is False and "pausa de techo" in k["Compra mensual"][1]
+    assert k["USDC para recomprar"] == (False, "no tenés USDC guardados")
+
+
+@pytest.mark.integracion
+def test_panel_muestra_condiciones_de_compra_y_rangos_cortos():
+    from estrategia import panel
+    c = cfg()
+    e = estado(btc=0.1, btc_maximo=0.1, historial=[{"fecha": "2026-05-20", "tipo": "venta", "usd": 300, "btc": 0.003,
+                                                    "precio": 80000, "origen": "x", "btc_total": 0.097, "usdc_total": 300}])
+    hoy = DF.index[-1]
+    ind = indicadores(DF, hoy, c, e)
+    h = panel.generar(DF, e, c, ind, float(DF["precio"].iloc[-1]), hoy.date())
+    assert "Condiciones de compra y recompra" in h and "Red de seguridad" in h
+    assert "['1S',7],['1M',30]" in h
+    assert "function fin(S)" in h                                                 # el eje llega hasta la última operación
