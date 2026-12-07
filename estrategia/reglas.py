@@ -172,6 +172,27 @@ def texto_venta(cfg: dict) -> str:
     return f"vende de a {e['base']:.0%} por semana"
 
 
+def escala_recompra(cfg: dict) -> dict:
+    r = cfg["recompra"]
+    return {"modo": r.get("modo", "tercios"), "base": r["fraccion_mensual"], "red": r["fraccion_red"],
+            "mes_red": r["red_seguridad_meses"], "tope": bool(r.get("red_con_tope")),
+            "k": r.get("proteccion_sobre_referencia", 1.25)}
+
+
+def texto_recompra(cfg: dict) -> str:
+    """Cómo se recompra, en palabras (panel, simulador y texto para la IA)."""
+    e = escala_recompra(cfg)
+    if e["modo"] == "escalonada":
+        t = ("recompra escalonada con el MVRV bajo el umbral: 1/6 de los USDC por mes cerca del umbral, 1/3 si está 10% "
+             "abajo y 1/2 si está 20% abajo")
+    elif e["modo"] == "giro":
+        t = "recompra 1/3 de los USDC por mes con el MVRV bajo el umbral, recién cuando el precio gira hacia arriba"
+    else:
+        t = "recompra 1/3 de los USDC por mes con el MVRV bajo el umbral"
+    return t + (f"; red de seguridad de 1/6 por mes desde el mes {e['mes_red']}"
+                + (" (con tope: no más caro que tu precio de venta)" if e["tope"] else ""))
+
+
 def porcentaje_venta(ind: Indicadores, cfg: dict, estado: dict | None = None) -> float:
     """Porcentaje semanal a vender según ventas.escala:
     - fija: siempre porcentaje_semanal.

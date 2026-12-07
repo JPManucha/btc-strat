@@ -9,7 +9,7 @@ import datetime as dt
 
 import pandas as pd
 
-from .reglas import Indicadores, epoca, fm, halvings, precio_referencia, texto_venta
+from .reglas import Indicadores, epoca, fm, halvings, precio_referencia, texto_recompra, texto_venta
 
 
 def _meses(d: pd.Timestamp, m: float) -> pd.Timestamp:
@@ -137,9 +137,7 @@ def prompt_claude(titulo: str, texto: str, ind: Indicadores, estado: dict, cfg: 
         f"Tengo una estrategia de BTC por zonas: DCA de USD {cfg['aporte_mensual_usd']:.0f}/mes, en la zona de techo "
         f"{texto_venta(cfg)} (MVRV máx. 90 días ≥ umbral extrapolado, "
         f"meses {a}–{b} post-halving, precio ≥ 75% del máximo de 6 meses y debajo de su media de 20 días, núcleo "
-        f"{cfg['ventas']['nucleo']:.0%}), pausa del aporte desde la primera venta hasta el piso, recompra de 1/3 de los "
-        f"USDC por mes con MVRV bajo el umbral de recompra y red de seguridad de 1/6 por mes desde el mes "
-        f"{cfg['recompra']['red_seguridad_meses']}.\n"
+        f"{cfg['ventas']['nucleo']:.0%}), pausa del aporte desde la primera venta hasta el piso, {texto_recompra(cfg)}.\n"
         f"Hoy {hoy:%d/%m/%Y}: BTC USD {precio:,.0f}, MVRV {ind.mvrv:.2f}, umbral de venta {ind.venta:.2f}, umbral de "
         f"recompra {ind.recompra:.2f}, {ind.meses_halving:.1f} meses desde el halving. Tengo {estado.get('btc', 0):.6f} BTC "
         f"y USD {estado.get('usdc', 0):,.0f} en USDC"
