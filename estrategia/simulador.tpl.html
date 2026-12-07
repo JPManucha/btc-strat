@@ -45,7 +45,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 </style>
 <section class="band" style="padding-bottom:12px"><div class="wrap">
  <div class="top"><h1>Dibujá el futuro de BTC y mirá cómo responde la estrategia</h1>
- <p>Elegí un escenario o arrastrá sobre el gráfico para trazar el precio desde hoy. La estrategia compra todo el aporte cada mes, __VENTA_TXT__ en zona de techo y recompra en tercios cuando el MVRV cae debajo del piso esperado. Al lado corre un DCA puro.</p></div>
+ <p>Elegí un escenario o arrastrá sobre el gráfico para trazar el precio desde hoy. La estrategia compra todo el aporte cada mes, __VENTA_TXT__ en zona de techo y __RECOMPRA_TXT__. Al lado corre un DCA puro.</p></div>
  <div class="chips" id="chips" role="group" aria-label="Escenarios"></div>
  <div class="board">
   <div class="fig" id="ed" role="img" aria-label="Editor de trayectoria del precio de BTC en escala logarítmica"><svg id="eds"></svg><div class="etip" id="etip"></div></div>
@@ -131,6 +131,8 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
 {
 const SEED=__SEED__;
 const VENTA=__VENTA__;   // escala de venta de config.yml (fija o creciente)
+const RECOMPRA=__RECOMPRA__; // recompra de config.yml (tercios o escalonada; tope de la red)
+const fracPiso=(M,bT)=>{const d=M/bT;return RECOMPRA.modo==='escalonada'?(d<.8?.5:d<.9?RECOMPRA.base:RECOMPRA.base/2):RECOMPRA.base};
 const pctVenta=n=>VENTA.modo==='creciente'?Math.min(VENTA.tope,VENTA.ini+VENTA.paso*n):VENTA.base;
 const P0=46650,START=new Date(2026,11,7),MES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 const HALV=[[2012,10,28],[2016,6,9],[2020,4,11],[2024,3,20],[2028,3,15],[2032,3,10],[2036,3,5]].map(a=>new Date(a[0],a[1],a[2]));
@@ -179,7 +181,7 @@ function simulate(){
  const sma3=roll(AP,3,'mean'),mx13=roll(AM,13,'max'),hi26=roll(AP,26,'max'),hi13=roll(AP,13,'max'),sma29=roll(AP,29,'mean'),wma=roll(AP,200,'mean'),mx52=roll(AM,52,'max');
  const ep=AD.map(epochOf),ph=AD.map((d,i)=>(d-HALV[ep[i]])/864e5/30.44);
  const pk=PEAKS.slice(),tr=TROUGHS.slice(),TH={3:thresholds(pk,tr)};
- let bs=S.b0,bd=S.b0,cash=0,debt=0,peak=bs,mon='',inv=S.b0*P[0],pm=0,nT=false,nP=false,nE=false;const out=[],log=[],sold={},fin={},nv={};
+ let bs=S.b0,bd=S.b0,cash=0,debt=0,peak=bs,mon='',inv=S.b0*P[0],pm=0,nT=false,nP=false,nE=false;const out=[],log=[],sold={},fin={},nv={};let refB=0;
  for(let j=0;j<=W;j++){const i=h+j,y=i-1,e=ep[y],p=AP[i];
   if(!(e in TH)){const prev=[];for(let k=0;k<=y;k++)if(ep[k]===e-1)prev.push(AM[k]);pk.push(Math.max(...prev));tr.push(Math.min(...prev));TH[e]=thresholds(pk,tr)}
   const[sT,bT]=TH[e];
@@ -189,13 +191,20 @@ function simulate(){
    if(fuera&&!nT){log.push({j,t:'n',p,M:AM[y],x:0,why:'MVRV en zona de venta ('+n2(AM[y])+' ≥ '+n2(sT)+') pero fuera de la ventana del halving (meses 10–24, hoy '+Math.round(ph[y])+'): la regla no vende'})}nT=fuera;
    const euf=mx13[y]>=sT&&ph[y]>=10&&ph[y]<=24&&AP[y]>=.75*hi26[y]&&AP[y]>=sma3[y];
    if(euf&&!nE){log.push({j,t:'n',p,M:AM[y],x:0,why:'Zona de techo pero el precio sigue subiendo: espera el giro para vender'})}nE=euf;
-   if(top&&AP[y]<sma3[y]){const pv=pctVenta(nv[e]||0),sb=Math.min(pv*bs,Math.max(0,bs-.5*peak));if(sb>1e-12){bs-=sb;cash+=sb*p;sold[e]=true;nv[e]=(nv[e]||0)+1;log.push({j,t:'v',p,M:AM[y],x:sb*p,why:'Zona de techo y giro: vende '+Math.round(pv*100)+'%'+(VENTA.modo==='creciente'?' (venta n.º '+nv[e]+' del ciclo)':'')})}}
+   if(top&&AP[y]<sma3[y]){const pv=pctVenta(nv[e]||0),sb=Math.min(pv*bs,Math.max(0,bs-.5*peak));if(sb>1e-12){bs-=sb;cash+=sb*p;refB+=sb;sold[e]=true;nv[e]=(nv[e]||0)+1;log.push({j,t:'v',p,M:AM[y],x:sb*p,why:'Zona de techo y giro: vende '+Math.round(pv*100)+'%'+(VENTA.modo==='creciente'?' (venta n.º '+nv[e]+' del ciclo)':'')})}}
    if(S.opt&&debt<=0&&!top){const bear=(mx52[y]>=sT&&AP[y]<sma29[y])||AM[y]<1.2;if(AP[y]>wma[y]&&!bear&&1-AP[y]/hi13[y]>=S.dp){const x=S.na*S.ap;bs+=x/p;debt=x;log.push({j,t:'a',p,M:AM[y],x,why:'Corrección alcista: adelanta '+S.na+' aportes'})}}}
   const mk=dates[j].getFullYear()+'-'+dates[j].getMonth();
   if(mk!==mon){mon=mk;inv+=S.ap;bd+=S.ap/p;const pay=Math.min(debt,S.ap);debt-=pay;
    if(sold[e]&&!fin[e]&&(AM[y]<bT||ph[y]>=33))fin[e]=true;
    if(S.pau&&sold[e]&&!fin[e]){cash+=S.ap-pay;pm++}else bs+=(S.ap-pay)/p;
-   const g=AM[y]<bT?1/3:(ph[y]>=33?1/6:0);const piso=AM[y]<bT&&cash<=1;if(piso&&!nP){log.push({j,t:'n',p,M:AM[y],x:0,why:'Zona de piso (MVRV '+n2(AM[y])+' < '+n2(bT)+') sin USDC guardado: solo compra el aporte, igual que el DCA'})}nP=piso;if(g&&cash>0){const x=cash*g;bs+=x/p;cash-=x;log.push({j,t:'c',p,M:AM[y],x,why:AM[y]<bT?'MVRV < '+n2(bT)+': recompra 1/3':'Red de seguridad (33 meses): 1/6'})}}
+   const ref=refB>1e-12&&cash>1?cash/refB:null,piso0=AM[y]<bT,red=!piso0&&ph[y]>=RECOMPRA.mes_red;
+   let g=0,why='';
+   if(piso0){g=fracPiso(AM[y],bT);why='MVRV '+n2(AM[y])+' < '+n2(bT)+': recompra '+(g>=.5?'1/2':g>=RECOMPRA.base-1e-9?'1/3':'1/6')+(RECOMPRA.modo==='escalonada'?' (escalonada: MVRV al '+Math.round(AM[y]/bT*100)+'% del umbral)':'')}
+   else if(red){if(!RECOMPRA.tope||!ref||p<=ref){g=RECOMPRA.red;why='Red de seguridad ('+RECOMPRA.mes_red+' meses): 1/6'+(RECOMPRA.tope&&ref?' (precio bajo tu venta, '+fk(ref)+')':'')}
+    else if(sma3[y]>ref*RECOMPRA.k){g=RECOMPRA.base;why='Protección: el precio supera en más de '+Math.round((RECOMPRA.k-1)*100)+'% tu venta ('+fk(ref)+'): recompra 1/3'}
+    else if(cash>1){log.push({j,t:'n',p,M:AM[y],x:0,why:'Red de seguridad en espera: recomprar a '+fk(p)+' sería más caro que tu venta ('+fk(ref)+')'})}}
+   const piso=piso0&&cash<=1;if(piso&&!nP){log.push({j,t:'n',p,M:AM[y],x:0,why:'Zona de piso (MVRV '+n2(AM[y])+' < '+n2(bT)+') sin USDC guardado: solo compra el aporte, igual que el DCA'})}nP=piso;
+   if(g&&cash>0){const x=cash*g;bs+=x/p;refB*=Math.max(0,1-x/cash);cash-=x;log.push({j,t:'c',p,M:AM[y],x,why})}}
   peak=Math.max(peak,bs);out.push({d:dates[j],p,R:p/M[j],M:M[j],bd,be:bs+(cash-debt)/p,bs,cash,inv,vs:bs*p+cash-debt,vd:bd*p,sT,bT})}
  return{out,log,TH,pm}}
 function run(){res=simulate();drawEd();renderOut();save()}

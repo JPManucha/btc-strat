@@ -751,3 +751,15 @@ def test_sugerencia_del_tope_trae_senales_y_texto_para_la_ia():
     assert "Qué mirar antes de decidir" in s[1] and "Flujos de los ETF spot" in s[1]
     asunto, h, t, m, bt = ajustes.mensaje(s[1], False, "yo@gmail.com", "PROMPT DE PRUEBA")
     assert all("PROMPT DE PRUEBA" in x for x in (h, t, m))
+
+
+def test_config_real_recompra_escalonada_y_el_simulador_tambien():
+    from estrategia import panel
+    from estrategia.reglas import escala_recompra, texto_recompra
+    real = yaml.safe_load((RAIZ / "config.yml").read_text("utf-8"))
+    assert escala_recompra(real)["modo"] == "escalonada"
+    assert "1/6 de los USDC por mes cerca del umbral" in texto_recompra(real)
+    s = panel.simulador(DF, estado(), real)
+    assert "__RECOMPRA" not in s and '"modo": "escalonada"' in s and "recompra escalonada" in s
+    real["recompra"]["red_con_tope"] = True                                  # lo activado por /tope llega al simulador
+    assert '"tope": true' in panel.simulador(DF, estado(), real)

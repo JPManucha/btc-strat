@@ -46,9 +46,10 @@ pausa_aporte:
 
 recompra:
   fraccion_mensual: 0.3333    # un tercio de los USDC por mes con MVRV bajo el umbral
-  modo: tercios               # tercios: 1/3 por mes desde que el MVRV cruza el umbral
+  modo: escalonada            # tercios: 1/3 por mes desde que el MVRV cruza el umbral
                               # escalonada: 1/6 cerca del umbral, 1/3 con MVRV 10% abajo, 1/2 con 20% abajo
-                              #   (estrés: +2,1 pp de promedio y mejor en la historia real 2016–2026: +50,7% vs +49,5%)
+                              #   (estrés con venta creciente: promedio +38,9% → +41,2%, p10 −7,3% → −6,1%,
+                              #    historia 2016–26 +58,7% → +60,2%) ← activa desde dic-2026
                               # giro: 1/3 recién cuando el precio vuelve sobre su media de 20 días
                               #   (estrés: +4,7 pp en simulaciones, pero peor en la historia real: +46,7% vs +49,5%)
   red_seguridad_meses: 33     # desde este mes post-halving, recomprar aunque el MVRV no baje
