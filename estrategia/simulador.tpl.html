@@ -35,6 +35,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .chip.edge{border-style:dashed}.chip.proj{border-color:var(--teal)}
 .board{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 10px 6px}
 #ed{height:clamp(300px,46vh,460px);touch-action:none;cursor:crosshair;user-select:none}
+.etip{position:absolute;pointer-events:none;z-index:5;display:none;background:#111827;color:#fff;font-size:12px;line-height:1.45;padding:8px 10px;border-radius:8px;max-width:min(300px,calc(100% - 12px));box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.etip b{font-size:13px}.etip .op{margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,.2)}.etip .v{color:#fdba74}.etip .c{color:#6ee7b7}.etip .n{color:#cbd5e1}
+#ed.ver{cursor:help}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 .tools label{display:flex;align-items:center;gap:6px;font-size:14px;min-height:44px}
 .tools select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 8px}
@@ -45,14 +48,15 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
  <p>Elegí un escenario o arrastrá sobre el gráfico para trazar el precio desde hoy. La estrategia compra todo el aporte cada mes, vende de a 3% por semana en zona de techo y recompra en tercios cuando el MVRV cae debajo del piso esperado. Al lado corre un DCA puro.</p></div>
  <div class="chips" id="chips" role="group" aria-label="Escenarios"></div>
  <div class="board">
-  <div class="fig" id="ed" role="img" aria-label="Editor de trayectoria del precio de BTC en escala logarítmica"><svg id="eds"></svg></div>
+  <div class="fig" id="ed" role="img" aria-label="Editor de trayectoria del precio de BTC en escala logarítmica"><svg id="eds"></svg><div class="etip" id="etip"></div></div>
   <div class="tools">
    <button id="undo" type="button">Deshacer</button>
    <button id="smooth" type="button">Suavizar</button>
    <label><input type="checkbox" id="noise"> Volatilidad semanal</label>
+   <label title="En celular: tocá o arrastrá para ver los datos de cada semana sin modificar el dibujo"><input type="checkbox" id="ver"> Ver datos al tocar</label>
    <button id="reseed" type="button">Otra muestra</button>
    <label>Horizonte <select id="hz"><option value="36">3 años</option><option value="60">5 años</option><option value="97" selected>hasta 2034</option></select></label>
-   <span class="hint">Línea punteada: precio realizado modelado (debajo, MVRV &lt; 1). Franja: zona de techo posible.</span>
+   <span class="hint">Pasá el mouse para ver los datos de cada semana. Línea punteada: precio realizado modelado (debajo, MVRV &lt; 1). Franja: zona de techo posible.</span>
   </div>
  </div>
 </div></section>
@@ -212,8 +216,25 @@ function setPt(px,py){const g=geo(),q=g.inv(px,py);const m=Math.max(1,Math.min(H
  if(lastIx!==null&&lastIx!==m){const a=Math.min(lastIx,m),b=Math.max(lastIx,m),pa=Math.log(pts[lastIx]),pb=Math.log(p);for(let i=a;i<=b;i++){const t=(i-lastIx)/(m-lastIx);pts[i]=Math.exp(pa+(pb-pa)*t)}}else pts[m]=p;lastIx=m}
 const pos=e=>{const r=ed.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
 let raf=0;const soon=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;run()})};
-ed.addEventListener('pointerdown',e=>{drag=true;hist.push(pts.slice());if(hist.length>40)hist.shift();lastIx=null;ed.setPointerCapture(e.pointerId);setPt(...pos(e));sel='propio';chips();soon()});
+// datos al pasar el mouse (o al tocar con "Ver datos al tocar")
+const etip=$('etip'),ver=()=>$('ver').checked;
+const NOM={v:'Venta',c:'Recompra',a:'Adelanto',n:'Nota'};
+function inspeccionar(px,py){if(!res)return;const g=geo(),o=res.out;if(px<g.L||px>g.W-8)return ocultarTip();
+ let j=0,b=1e9;o.forEach((d,k)=>{const dx=Math.abs(g.x(mOf(d.d))-px);if(dx<b){b=dx;j=k}});const d=o[j],xx=g.x(mOf(d.d)),yy=g.y(d.p);
+ const ops=res.log.filter(e=>e.j===j);
+ etip.innerHTML=`<b>${d.d.toLocaleDateString('es-AR',{day:'numeric',month:'short',year:'numeric'})}</b><br>Precio USD ${Math.round(d.p).toLocaleString('es-AR')} · realizado ${fk(d.R)}<br>MVRV ${n2(d.M)} (vende ≥ ${n2(d.sT)} · recompra &lt; ${n2(d.bT)})<br>Estrategia ${fb(d.be)} BTC · DCA ${fb(d.bd)}<br>USDC ${fmt(d.cash)}`
+  +ops.map(e=>`<div class="op ${e.t}"><b>${NOM[e.t]}</b>${e.x?' '+fmt(e.x):''}: ${e.why}</div>`).join('');
+ etip.style.display='block';const W=ed.clientWidth,w=etip.offsetWidth,h=etip.offsetHeight;let L=xx+14;if(L+w>W-4)L=xx-w-14;L=Math.max(4,L);
+ let T=yy-h-12;if(T<4)T=Math.min(yy+14,ed.clientHeight-h-4);etip.style.left=L+'px';etip.style.top=T+'px';
+ let c=ed.querySelector('.cur');if(!c){ed.insertAdjacentHTML('beforeend','<svg class="cur" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg>');c=ed.querySelector('.cur')}
+ c.innerHTML=`<line x1="${xx}" x2="${xx}" y1="${g.T}" y2="${g.Hh-g.B}" stroke="${css('--mut')}" stroke-dasharray="3 3"/><circle cx="${xx}" cy="${yy}" r="5" fill="none" stroke="${css('--ink')}" stroke-width="2"/>`}
+function ocultarTip(){etip.style.display='none';const c=ed.querySelector('.cur');if(c)c.innerHTML=''}
+ed.addEventListener('pointermove',e=>{if(drag)return;if(e.pointerType==='mouse'||ver())inspeccionar(...pos(e))});
+ed.addEventListener('pointerleave',ocultarTip);
+$('ver').onchange=()=>{ed.classList.toggle('ver',ver());ocultarTip()};
+ed.addEventListener('pointerdown',e=>{if(ver()){inspeccionar(...pos(e));return}ocultarTip();drag=true;hist.push(pts.slice());if(hist.length>40)hist.shift();lastIx=null;ed.setPointerCapture(e.pointerId);setPt(...pos(e));sel='propio';chips();soon()});
 ed.addEventListener('pointermove',e=>{if(!drag)return;setPt(...pos(e));soon()});
+ed.addEventListener('touchmove',e=>{if(ver()){const t=e.touches[0],r=ed.getBoundingClientRect();inspeccionar(t.clientX-r.left,t.clientY-r.top)}},{passive:true});
 const end=()=>{drag=false;lastIx=null};ed.addEventListener('pointerup',end);ed.addEventListener('pointercancel',end);
 function chips(){$('chips').innerHTML=SC.map(c=>`<button type="button" class="chip${c.e?' edge':''}${c.p?' proj':''}" data-id="${c.id}" aria-pressed="${sel===c.id}" title="${c.d}">${c.n}</button>`).join('')+(sel==='propio'?'<button type="button" class="chip" aria-pressed="true" disabled>Tu dibujo</button>':'')}
 $('chips').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(!b)return;const c=SC.find(x=>x.id===b.dataset.id);hist.push(pts.slice());sel=c.id;pts=fromKeys(c.k);chips();run()});
@@ -233,9 +254,10 @@ function renderOut(){const o=res.out,L=o[o.length-1],dif=L.be-L.bd,pc=L.bd>0?(L.
  $('logb').innerHTML=res.log.length?res.log.map(e=>`<tr><td>${dlabel(o[e.j].d)}</td><td><span class="tag ${e.t==='v'?'ts':e.t==='a'?'ta':e.t==='n'?'tn':'tb'}">${e.t==='v'?'Venta':e.t==='a'?'Adelanto':e.t==='n'?'Nota':'Recompra'}</span> <span class="small mut">${e.why}</span></td><td class="n">${fk(e.p)}</td><td class="n">${n2(e.M)}</td><td class="n">${fmt(e.x)}</td></tr>`).join(''):'<tr><td colspan="5" class="mut">Sin ventas ni recompras: es igual a un DCA puro en este escenario.</td></tr>';
  $('thb').innerHTML=Object.keys(res.TH).map(e=>`<tr><td>${HALV[e].getFullYear()}–${HALV[+e+1].getFullYear()}</td><td class="n">${n2(res.TH[e][0])}</td><td class="n">${n2(res.TH[e][1])}</td></tr>`).join('');
  charts3()}
-function charts3(){if(!window.Chart)return;const o=res.out.filter((d,i)=>i%2===0||i===res.out.length-1),lab=o.map(d=>dlabel(d.d));
+function charts3(){if(!window.Chart)return;const ix=res.out.map((d,i)=>i).filter(i=>i%2===0||i===res.out.length-1),o=ix.map(i=>res.out[i]),lab=o.map(d=>d.d.toLocaleDateString('es-AR',{day:'numeric',month:'short',year:'2-digit'}));
+ const pie=it=>{const k=it[0].dataIndex,a=ix[k],b=k+1<ix.length?ix[k+1]:a+1;return res.log.filter(e=>e.j>=a&&e.j<b&&e.t!=='n').map(e=>NOM[e.t]+(e.x?' '+fmt(e.x):'')+' a '+fk(e.p))};
  const ink=css('--mut'),grid=css('--line'),pink=css('--pink'),teal=css('--teal'),buy=css('--buy');Chart.defaults.color=ink;Chart.defaults.font.family='-apple-system,Segoe UI,Roboto,Arial,sans-serif';Chart.defaults.font.size=11;
- const X={grid:{display:false},ticks:{maxTicksLimit:6,maxRotation:0,autoSkip:true}},opt=(y,tip)=>({responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:false},tooltip:{callbacks:{label:tip}},zoom:{pan:{enabled:true,mode:'xy',modifierKey:null},zoom:{wheel:{enabled:true},pinch:{enabled:true},mode:'xy',drag:{enabled:false}},limits:{y:{min:'original',max:'original'},x:{min:'original',max:'original'}}}},scales:{x:X,y}});
+ const X={grid:{display:false},ticks:{maxTicksLimit:6,maxRotation:0,autoSkip:true,callback:v=>dlabel(o[v].d)}},opt=(y,tip)=>({responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:false},tooltip:{callbacks:{label:tip,footer:pie}},zoom:{pan:{enabled:true,mode:'xy',modifierKey:null},zoom:{wheel:{enabled:true},pinch:{enabled:true},mode:'xy',drag:{enabled:false}},limits:{y:{min:'original',max:'original'},x:{min:'original',max:'original'}}}},scales:{x:X,y}});
  const mk=(id,cfg)=>{if(charts[id])charts[id].destroy();charts[id]=new Chart($(id),cfg);$(id).ondblclick=()=>charts[id].resetZoom&&charts[id].resetZoom()};
  mk('ch',{type:'line',data:{labels:lab,datasets:[{label:'Estrategia',data:o.map(d=>d.be),borderColor:pink,borderWidth:1.5,pointRadius:0},{label:'DCA',data:o.map(d=>d.bd),borderColor:teal,borderDash:[5,4],borderWidth:1.5,pointRadius:0}]},options:opt({grid:{color:grid},beginAtZero:true,ticks:{callback:v=>n2(v)}},it=>it.dataset.label+': '+fb(it.raw)+' BTC')});
  mk('cm',{type:'line',data:{labels:lab,datasets:[{label:'MVRV',data:o.map(d=>d.M),borderColor:css('--ink'),borderWidth:1.6,pointRadius:0},{label:'Umbral de venta',data:o.map(d=>d.sT),borderColor:css('--sell'),borderDash:[4,3],borderWidth:1.2,pointRadius:0,stepped:true},{label:'Umbral de recompra',data:o.map(d=>d.bT),borderColor:buy,borderDash:[4,3],borderWidth:1.2,pointRadius:0,stepped:true}]},options:opt({grid:{color:grid},suggestedMin:.4,suggestedMax:3},it=>it.dataset.label+': '+n2(it.raw))});

@@ -226,6 +226,28 @@ def precio_referencia(estado: dict) -> float | None:
     return estado["usdc"] / ref if ref > 1e-9 and estado["usdc"] > 1 else None
 
 
+def fraccion_recompra(ind: Indicadores, r: dict) -> tuple[float, str, str]:
+    """Qué parte de los USDC recomprar este mes en zona de piso, según recompra.modo:
+    - tercios: 1/3 por mes desde que el MVRV cruza el umbral.
+    - escalonada: más cuanto más profundo: 1/6 cerca del umbral, 1/3 si el MVRV está 10% abajo, 1/2 si está 20% abajo.
+    - giro: 1/3 recién cuando el precio vuelve sobre su media de 20 días (o si el MVRV está 15% bajo el umbral).
+    """
+    modo = r.get("modo", "tercios")
+    base = r["fraccion_mensual"]
+    d = ind.mvrv / ind.recompra if ind.recompra else 1.0
+    if modo == "escalonada":
+        f = 0.5 if d < 0.8 else base if d < 0.9 else base / 2
+        return f, f"Recomprar {'la mitad' if f >= 0.5 else 'un tercio' if f >= base else 'un sexto'} de los USDC", \
+            f" Escalonada: cuanto más abajo del umbral, más se recompra (MVRV al {d:.0%} del umbral)."
+    if modo == "giro":
+        if ind.precio > ind.media20 or d < 0.85:
+            return base, "Recomprar un tercio de los USDC", (" El precio ya giró sobre su media de 20 días." if ind.precio > ind.media20
+                                                             else " El MVRV está muy por debajo del umbral.")
+        return 0.0, "", (f"MVRV {fm(ind.mvrv, 2)} bajo el umbral, pero el precio sigue cayendo (debajo de su media de 20 días "
+                         f"USD {fm(ind.media20)}): se espera el giro para no comprar en plena caída.")
+    return base, "Recomprar un tercio de los USDC", ""
+
+
 def evaluar_mes(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict) -> list[Accion]:
     acciones: list[Accion] = []
     ap = cfg["aporte_mensual_usd"]
@@ -244,9 +266,14 @@ def evaluar_mes(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict) -
     r = cfg["recompra"]
     if estado["usdc"] > 1:
         if ind.mvrv < ind.recompra:
-            usd = estado["usdc"] * r["fraccion_mensual"]
-            acciones.append(Accion("recompra", "Recomprar un tercio de los USDC", usd=usd, btc=usd / precio_ejec, urgente=True,
-                                   motivo=f"Zona de piso: MVRV {fm(ind.mvrv, 2)} debajo del umbral de recompra {fm(ind.recompra, 2)}."))
+            f, titulo, motivo = fraccion_recompra(ind, r)
+            if f > 0:
+                usd = estado["usdc"] * f
+                acciones.append(Accion("recompra", titulo, usd=usd, btc=usd / precio_ejec, urgente=True,
+                                       motivo=f"Zona de piso: MVRV {fm(ind.mvrv, 2)} debajo del umbral de recompra "
+                                              f"{fm(ind.recompra, 2)}." + motivo))
+            else:
+                acciones.append(Accion("aviso", "Zona de piso: se espera el giro para recomprar", motivo=motivo))
         elif ind.meses_halving >= r["red_seguridad_meses"]:
             ref = precio_referencia(estado) if r.get("red_con_tope", True) else None
             k = r.get("proteccion_sobre_referencia", 1.25)

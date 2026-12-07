@@ -563,3 +563,24 @@ def test_encabezado_resume_el_health_check_y_lleva_al_detalle():
     assert "1 fuente con fallas: BGeometrics" in gen()
     salud.registrar(e, "coingecko", False, "timeout", ahora=t)
     assert "2 fuentes con fallas" in gen()
+
+
+def test_modos_de_recompra_en_zona_de_piso():
+    from estrategia.reglas import Indicadores, fraccion_recompra
+    r = {"fraccion_mensual": 1 / 3}
+    ind = lambda mvrv, precio=100, media=110: Indicadores(pd.Timestamp("2030-07-01"), precio, mvrv, media, 0, 0, 0, 0, 0, 0, 30,
+                                                          venta=1.5, recompra=1.0)
+    assert fraccion_recompra(ind(0.97), r)[0] == pytest.approx(1 / 3)                       # tercios (por defecto)
+    esc = {**r, "modo": "escalonada"}
+    assert [round(fraccion_recompra(ind(m), esc)[0], 3) for m in (0.97, 0.85, 0.7)] == [0.167, 0.333, 0.5]
+    giro = {**r, "modo": "giro"}
+    assert fraccion_recompra(ind(0.95, precio=100, media=110), giro)[0] == 0                # sigue cayendo: espera
+    assert fraccion_recompra(ind(0.95, precio=120, media=110), giro)[0] == pytest.approx(1 / 3)   # giró
+    assert fraccion_recompra(ind(0.80, precio=100, media=110), giro)[0] == pytest.approx(1 / 3)   # muy profundo
+
+
+def test_simulador_muestra_datos_al_pasar_el_mouse():
+    from estrategia.panel import TPL_SIM
+    s = TPL_SIM.read_text("utf-8")
+    assert "function inspeccionar(" in s and 'id="etip"' in s and 'id="ver"' in s
+    assert "footer:pie" in s                                                                # operaciones en los tooltips
