@@ -52,6 +52,14 @@ No cambian reglas: avisan una vez por situación y ciclo cuando un supuesto pued
 
 Se ajustan en `revision_modelo` de `config.yml`.
 
+## Tope de la red de seguridad (desde Telegram o el mail)
+
+La red de seguridad (desde el mes 33) recompra aunque el piso no llegue. En un ciclo que se atrasa eso puede ser **más caro de lo que vendiste**. El tope evita eso: la red solo recompra por debajo de tu precio de venta, salvo que el precio lo supere en 50% (ahí recompra para no quedar afuera).
+
+Desde el mes 30, si la red estaría por recomprar más caro que tu precio de venta y el tope está apagado, la app te lo sugiere con los números del momento y botones **✅ Activar tope / ✖️ Dejar como está** (Telegram y mail). Te lo recuerda cada semana mientras siga conviniendo y no respondas. También: `/tope si`, `/tope no`, `/tope` (ver cómo está). El cambio se guarda en la app, no en `config.yml`.
+
+Pruebas de estrés con venta creciente: p10 −7,3% → −3,2%, ciclo largo −8,7% → −0,5%; a cambio, en un superciclo −10,7% → −16,0%.
+
 ## Simulaciones de estrés
 
 **Cambio de reglas aceptado (dic-2026): venta creciente con tope 6%.** Contra el 3% fijo: historia 2016–26 +58,7% (antes +49,5%), promedio de simulaciones +38,9% (antes +33,4%), a cambio de una cola peor: p10 −7,3% (antes −3,2%). `estres/base.json` se regeneró con la regla nueva; el PR que la introduce marca el p10 contra la base de main, y es esperado.
@@ -149,6 +157,7 @@ Se leen en la próxima revisión (cada hora, no es instantáneo).
 | `/pendientes` | Lo que falta confirmar, con su id |
 | `/hecho V250310` | Confirmar tal cual se recomendó |
 | `/hecho V250310 1450 0.018` | Confirmar con otro monto (USD, BTC) |
+| `/tope si` · `/tope no` · `/tope` | prender, apagar o ver el tope de la red de seguridad |
 | `/revisado superciclo-2024` | marcar una alerta del modelo como revisada (deja de recordarla) |
 | `/no V250310` | No lo hiciste: deja de recordarlo |
 | `/compra 0.01 1000` | Registrar una compra (BTC, USD) |

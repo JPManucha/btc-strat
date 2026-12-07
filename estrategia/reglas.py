@@ -423,5 +423,8 @@ def condiciones_compra(ind: Indicadores, cfg: dict, estado: dict) -> list[Condic
         Condicion("USDC para recomprar", usdc > 1,
                   f"USD {fm(usdc)} en USDC" if usdc > 1 else "no tenés USDC guardados"),
         Condicion("Red de seguridad", ind.meses_halving >= r["red_seguridad_meses"],
-                  f"{fm(ind.meses_halving, 1)} meses desde el halving (red desde el mes {r['red_seguridad_meses']})"),
+                  f"{fm(ind.meses_halving, 1)} meses desde el halving (red desde el mes {r['red_seguridad_meses']})"
+                  + (f"; con tope: no recompra sobre USD {fm(precio_referencia(estado))}"
+                     if r.get("red_con_tope") and precio_referencia(estado) else
+                     "; con tope activado" if r.get("red_con_tope") else "")),
     ]

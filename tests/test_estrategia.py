@@ -638,3 +638,81 @@ def test_ventas_crecientes_suben_semana_a_semana_y_respetan_el_nucleo():
         aplicar(acc, e, 1000)
     assert pcts[:7] == [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.06]
     assert e["btc"] >= 0.5 - 1e-9                                                          # nunca debajo del núcleo
+
+
+# ------------------------------------------------------------------ tope de la red de seguridad desde Telegram / mail
+def _ciclo_largo():
+    """Vendió a 40.000, mes 31 del ciclo, el piso no llegó y el precio está en 60.000."""
+    from estrategia.reglas import Accion
+    e = estado(btc=1.0, btc_maximo=1.0, epoca_actual="2020")
+    aplicar([Accion("venta", "v", usd=4000, btc=0.1)], e, 1000)
+    ind = Indicadores(pd.Timestamp("2022-12-01"), 60000, 1.3, 60000, 65000, 0, 1.3, 0, 0, 0, 31, venta=2.2, recompra=1.0)
+    return e, ind
+
+
+def test_sugiere_el_tope_cuando_la_red_recompraria_mas_caro():
+    from estrategia import ajustes
+    c = cfg()
+    e, ind = _ciclo_largo()
+    s = ajustes.sugerir(ind, e, c, 60000, dt.date(2022, 12, 1))
+    assert s and not s[2] and "50% más caro" in s[1] and "USD 40.000" in s[1]
+    assert ajustes.sugerir(ind, e, c, 60000, dt.date(2022, 12, 3)) is None                # no repite enseguida
+    assert ajustes.sugerir(ind, e, c, 60000, dt.date(2022, 12, 8))[2] is True             # recordatorio semanal
+    asunto, h, t, m, bt = ajustes.mensaje(s[1], False, "yo@gmail.com")
+    assert bt == [[{"text": "✅ Activar tope", "callback_data": "tope:si"}, {"text": "✖️ Dejar como está", "callback_data": "tope:no"}]]
+    assert "subject=%5BBTC%5D%20TOPE%20SI" in m and "/tope si" in h
+
+
+@pytest.mark.parametrize("cambio", [{"precio": 35000}, {"meses": 25}, {"mvrv": 0.9}, {"tope": True}, {"usdc": 0}])
+def test_no_sugiere_el_tope_si_no_conviene(cambio):
+    from estrategia import ajustes
+    c = cfg()
+    e, ind = _ciclo_largo()
+    precio = cambio.get("precio", 60000)
+    ind.meses_halving = cambio.get("meses", ind.meses_halving)
+    ind.mvrv = cambio.get("mvrv", ind.mvrv)
+    if cambio.get("tope"):
+        c["recompra"]["red_con_tope"] = True
+    if "usdc" in cambio:
+        e["usdc"] = 0
+    assert ajustes.sugerir(ind, e, c, precio, dt.date(2022, 12, 1)) is None
+
+
+def test_activar_el_tope_desde_telegram_cambia_la_regla():
+    from estrategia import ajustes
+    c = cfg()
+    e, ind = _ciclo_largo()
+    ajustes.sugerir(ind, e, c, 60000, dt.date(2022, 12, 1))
+    assert "apagado" in comandos.procesar("/tope", e, 1000, c)
+    assert "activé el tope" in comandos.procesar("/tope si", e, 1000, c)
+    efectiva = ajustes.aplicar(c, e)
+    assert efectiva["recompra"]["red_con_tope"] is True and c["recompra"]["red_con_tope"] is False   # config.yml intacto
+    assert ajustes.sugerir(ind, e, efectiva, 60000, dt.date(2022, 12, 20)) is None        # respondida
+    ind.meses_halving = 34
+    acc = evaluar_mes(ind, 60000, efectiva, e)                                            # la red ya no recompra a 60k
+    assert not any(a.tipo == "recompra" for a in acc) and any("en espera" in a.titulo for a in acc)
+    assert "con tope: no recompra sobre USD 40.000" in condiciones_compra_detalle(ind, efectiva, e)[0]
+    assert "apagado" in comandos.procesar("/tope no", e, 1000, c)
+    assert ajustes.aplicar(c, e)["recompra"]["red_con_tope"] is False
+    assert "No entendí" in comandos.procesar("/tope talvez", e, 1000, c)
+
+
+def condiciones_compra_detalle(ind, c, e):
+    from estrategia.reglas import condiciones_compra
+    return [x.detalle for x in condiciones_compra(ind, c, e) if x.nombre == "Red de seguridad"]
+
+
+def test_tope_desde_botones_y_mail(monkeypatch):
+    from estrategia import ajustes, notificar
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"result": [{"update_id": 3, "callback_query": {"data": "tope:si", "message": {"chat": {"id": 1}}}}]}
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr(notificar.requests, "get", lambda *a, **k: R())
+    assert notificar.leer_comandos(0)[0] == ["/tope si"]
+    assert ajustes.interpretar_mail("[BTC] TOPE SI\nEnviado desde el aviso") is True
+    assert ajustes.interpretar_mail("Re: [BTC] TOPE NO") is False
+    assert ajustes.interpretar_mail("[BTC] HECHO V250310") is None

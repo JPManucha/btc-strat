@@ -57,7 +57,7 @@ def leer_comandos(offset: int) -> tuple[list[str], int]:
         cb = u.get("callback_query") or {}
         if str(cb.get("message", {}).get("chat", {}).get("id")) == chat and ":" in cb.get("data", ""):
             verbo, pid = cb["data"].split(":", 1)
-            textos.append(f"/{ {'ok': 'hecho', 'rev': 'revisado'}.get(verbo, 'no')} {pid}")
+            textos.append(f"/{ {'ok': 'hecho', 'rev': 'revisado', 'tope': 'tope'}.get(verbo, 'no')} {pid}")
     return textos, ultimo
 
 
@@ -91,7 +91,7 @@ def leer_confirmaciones_mail(vistos: list[str], dias: int = 14) -> list[tuple[st
                 if mid in vistos or parseaddr(msg.get("From", ""))[1].lower() not in permitidos:
                     continue
                 asunto = str(make_header(decode_header(msg.get("Subject", ""))))
-                if not re.search(r"\[BTC\]\s*(HECHO|NO|REVISADO)\b", asunto, re.I):
+                if not re.search(r"\[BTC\]\s*(HECHO|NO|REVISADO|TOPE)\b", asunto, re.I):
                     continue
                 cuerpo = ""
                 for parte in msg.walk():

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from . import pendientes, revision
+from . import ajustes, pendientes, revision
 from .reglas import anotar
 
 AYUDA = (
@@ -13,6 +13,7 @@ AYUDA = (
     "/hecho V250310 — confirmar una acción tal cual se recomendó\n"
     "/hecho V250310 1450 0.018 — confirmarla con otro monto (USD, BTC)\n"
     "/no V250310 — no la hiciste: deja de recordarla\n"
+    "/tope si · /tope no — prender o apagar el tope de la red de seguridad (/tope para ver cómo está)\n"
     "/revisado superciclo-2024 — ya revisaste una alerta del modelo: deja de recordarla\n"
     "/panel — te mando el panel (resumen, gráficos y simulador)\n"
     "/compra 0.0123 1000 — registrar una compra (BTC, USD)\n"
@@ -30,7 +31,7 @@ def _num(s: str) -> float:
     return float(s.replace(",", "."))
 
 
-def procesar(texto: str, estado: dict, aporte: float = 0.0) -> str:
+def procesar(texto: str, estado: dict, aporte: float = 0.0, cfg: dict | None = None) -> str:
     """Aplica un comando al estado y devuelve la respuesta para el usuario."""
     p = texto.split()
     if not p:
@@ -58,6 +59,11 @@ def procesar(texto: str, estado: dict, aporte: float = 0.0) -> str:
                     f"<code>/revisado {k}</code> — {revision.html_esc(r['titulo'])} (desde {r['desde'][8:]}/{r['desde'][5:7]})"
                     for k, r in revs.items()))
             return "\n\n".join(partes)
+        if cmd == "/tope":
+            op = p[1].lower() if len(p) > 1 else None
+            if op not in (None, "si", "sí", "no"):
+                raise ValueError
+            return ajustes.cambiar_tope(estado, None if op is None else op != "no", cfg or {})
         if cmd == "/revisado":
             return revision.marcar_revisada(estado, p[1] if len(p) > 1 else None)
         if cmd == "/hecho":
