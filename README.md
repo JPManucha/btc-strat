@@ -20,6 +20,46 @@ Desde la **primera venta del ciclo** (señal de que estamos en la zona cara), el
 
 En el historial 2016–2026 dejó entre +7% y +18% más BTC por ciclo que comprar todos los meses. Se apaga con `pausa_aporte.activa: false`.
 
+## Riesgos conocidos (pruebas de estrés)
+
+Se probaron 10 escenarios diseñados para romper las reglas (superciclo sin bear, bear corto, techo tardío/temprano, piso tardío, doble techo, lateral alto, blow-off, invierno cripto) con 11 caminos de volatilidad cada uno, desde hoy hasta 2034:
+
+- La estrategia le gana al DCA en 9 de 10 escenarios (mediana +14% a +68% en BTC).
+- **Superciclo** (suba sin bear después del techo): pierde contra el DCA (mediana −9%, peor −30%). Es el riesgo estructural de vender en el techo; ningún ajuste lo elimina sin bajar mucho el promedio.
+- La **red de seguridad** (mes 33) a veces recompra más caro de lo que vendió (11 de 110 caminos). Es el costo del seguro contra el superciclo: con `recompra.red_con_tope: true` no pasa nunca y el promedio mejora +0,8 pp, pero en el superciclo la pérdida sube a −15%.
+- No modelado: comisiones y spread, impuestos sobre ventas con ganancia, riesgo de contraparte de los USDC.
+
+## Health check de datos y canales
+
+Cada corrida registra si respondieron **Coin Metrics** (y si sus datos están al día), **CoinGecko**, **BGeometrics**, **Telegram**, el **mail** (envío y lectura). Si una fuente falla más que su tolerancia (3 h Coin Metrics y canales, 12 h CoinGecko e IMAP, 72 h BGeometrics y datos viejos) te llega **un** aviso "⚠️ Health check" —por el otro canal si el que falla es Telegram o el mail— y otro "✅" cuando se recupera. El panel muestra el estado en "Estado de los datos".
+
+Si el workflow entero falla, el último paso te avisa por Telegram con el link a la corrida.
+
+**Opcional, recomendado — aviso si la app deja de correr** (por ejemplo, si GitHub pausa el cron): creá un check gratis en https://healthchecks.io con período de 1 hora y gracia de 3 horas, y cargá su URL de ping como secret `HEALTHCHECK_URL`. Si deja de recibir pings, healthchecks.io te manda un mail.
+
+## Alertas de revisión del modelo
+
+No cambian reglas: avisan una vez por situación y ciclo cuando un supuesto puede estar fallando, con un texto listo para pegar en Claude:
+
+- **Posible superciclo**: pasada la ventana, 4 semanas con el precio 30% arriba de tu precio de venta.
+- **Ciclo débil**: terminó la ventana sin llegar al umbral de venta.
+- **El piso no llega**: mes 40 del ciclo sin que el MVRV baje del umbral de recompra.
+- **Euforia fuera de escala**: MVRV 50% arriba del umbral de venta.
+- **Nuevo ciclo**: cambió la época de halving (revisar fechas y umbrales).
+- **Salto raro en los datos**: posible error del proveedor.
+
+**Recordatorio:** cada alerta queda pendiente y te la vuelvo a mandar cada 3 días (`recordar_cada_dias`), siempre con el texto completo para pegar en la IA, hasta que la marques como revisada con el botón *✅ Ya lo revisé* de Telegram, el botón del mail (manda `[BTC] REVISADO <clave>`) o `/revisado <clave>`. `/pendientes` las lista y el panel las muestra como *⏳ sin revisar*.
+
+Se ajustan en `revision_modelo` de `config.yml`.
+
+## Simulaciones de estrés
+
+`python -m estres` corre la app real sobre **256 caminos** (16 escenarios diseñados para romper las reglas × 11 caminos de volatilidad + 80 ciclos Monte Carlo) de dic-2026 a dic-2034, más la historia real 2016–2026, y compara contra el DCA. El workflow **Simulaciones de estrés** lo corre en cada PR que toca `estrategia/`, `config.yml` o `estres/`, compara contra `estres/base.json` de `main` y **falla** si empeora la media (>1 pp), el percentil 10 (>2 pp), el peor caso (>5 pp), la mediana de algún escenario (>5 pp) o la historia (>1%). El informe queda en el resumen de la corrida. Si el cambio es intencional, actualizá la base con `python -m estres --actualizar-base`.
+
+## Confirmador: Reserve Risk
+
+Junto a cada compra y recompra, la app muestra el **Reserve Risk** (BGeometrics, plan gratis, una consulta por día). En todos los pisos históricos quedó entre 0,0004 y 0,0007: si está debajo de `confirmadores.reserve_risk.umbral_piso` (0,0007) la compra queda **confirmada** ✅; si no, se marca ⚪. **No dispara ni frena nada**: la regla de MVRV manda. Se desactiva con `confirmadores.reserve_risk.activo: false`.
+
 ## Panel: resumen, gráficos y simulador
 
 En cada revisión la app arma `panel.html`, una página que se abre en el navegador (también en el celular) con dos pestañas:
@@ -78,6 +118,7 @@ En el repo: *Settings → Secrets and variables → Actions → New repository s
 | `SMTP_USER` | tu Gmail |
 | `SMTP_PASS` | la contraseña de aplicación |
 | `EMAIL_TO` | mail donde querés recibir los avisos |
+| `HEALTHCHECK_URL` | (opcional) URL de ping de healthchecks.io |
 
 Si no cargás los de mail, solo usa Telegram (y viceversa). **Nunca** pongas estas claves en los archivos del repo.
 
@@ -106,6 +147,7 @@ Se leen en la próxima revisión (cada hora, no es instantáneo).
 | `/pendientes` | Lo que falta confirmar, con su id |
 | `/hecho V250310` | Confirmar tal cual se recomendó |
 | `/hecho V250310 1450 0.018` | Confirmar con otro monto (USD, BTC) |
+| `/revisado superciclo-2024` | marcar una alerta del modelo como revisada (deja de recordarla) |
 | `/no V250310` | No lo hiciste: deja de recordarlo |
 | `/compra 0.01 1000` | Registrar una compra (BTC, USD) |
 | `/venta 0.002 200` | Registrar una venta |
@@ -135,7 +177,9 @@ Se leen en la próxima revisión (cada hora, no es instantáneo).
 - `estrategia/pendientes.py` — confirmaciones, recordatorios y vencimientos.
 - `estrategia/panel.py` y `simulador.tpl.html` — el panel.
 - `panel.html` — el último panel generado.
-- `tests/` — 26 tests (17 unitarias, 9 de integración), incluida una reproducción histórica 2019–2026 que da los mismos BTC que el backtest.
+- `estrategia/salud.py` y `estrategia/revision.py` — health check y alertas de revisión del modelo.
+- `estres/` — simulaciones de estrés (`base.json` es la referencia).
+- `tests/` — 32 tests (23 unitarias, 9 de integración), incluida una reproducción histórica 2019–2026 que da los mismos BTC que el backtest.
 
 ### Pruebas
 

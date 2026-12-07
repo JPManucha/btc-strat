@@ -1,0 +1,198 @@
+{
+ "global": {
+  "media": 0.3343,
+  "p10": -0.0316,
+  "peor": -0.2964,
+  "pierde": 34,
+  "caminos": 256,
+  "red_mas_cara": 35
+ },
+ "montecarlo": {
+  "media": 0.2231,
+  "p10": -0.0329,
+  "peor": -0.2452,
+  "pierde": 13,
+  "caminos": 80
+ },
+ "escenarios": {
+  "tendencia": {
+   "mediana": 0.6786,
+   "peor": 0.465,
+   "mejor": 0.9298,
+   "mediana_2032": 0.3006,
+   "pierde": 0,
+   "caminos": 11,
+   "red_mas_cara": 0,
+   "usdc_final": 7455
+  },
+  "techo_temprano": {
+   "mediana": 0.3922,
+   "peor": 0.2344,
+   "mejor": 0.4791,
+   "mediana_2032": 0.0231,
+   "pierde": 0,
+   "caminos": 11,
+   "red_mas_cara": 0,
+   "usdc_final": 7925
+  },
+  "techo_tardio": {
+   "mediana": 0.3385,
+   "peor": 0.1759,
+   "mejor": 0.4939,
+   "mediana_2032": 0.045,
+   "pierde": 0,
+   "caminos": 11,
+   "red_mas_cara": 7,
+   "usdc_final": 7611
+  },
+  "techo_en_borde": {
+   "mediana": 0.6167,
+   "peor": 0.3779,
+   "mejor": 0.723,
+   "mediana_2032": 0.2857,
+   "pierde": 0,
+   "caminos": 11,
+   "red_mas_cara": 0,
+   "usdc_final": 8959
+  },
+  "doble_techo": {
+   "mediana": 0.488,
+   "peor": 0.4142,
+   "mejor": 0.6954,
+   "mediana_2032": 0.1899,
+   "pierde": 0,
+   "caminos": 11,
+   "red_mas_cara": 0,
+   "usdc_final": 12969
+  },
+  "blowoff": {
+   "mediana": 0.5285,
+   "peor": 0.3555,
+   "mejor": 0.7785,
+   "mediana_2032": 0.2036,
+   "pierde": 0,
+   "caminos": 11,
+   "red_mas_cara": 0,
+   "usdc_final": 14936
+  },
+  "hiperciclo": {
+   "mediana": 0.8269,
+   "peor": 0.5088,
+   "mejor": 1.041,
+   "mediana_2032": 0.403,
+   "pierde": 0,
+   "caminos": 11,
+   "red_mas_cara": 0,
+   "usdc_final": 12738
+  },
+  "bear_corto": {
+   "mediana": 0.3373,
+   "peor": 0.2072,
+   "mejor": 0.4399,
+   "mediana_2032": 0.1391,
+   "pierde": 0,
+   "caminos": 11,
+   "red_mas_cara": 0,
+   "usdc_final": 20284
+  },
+  "v_rapido": {
+   "mediana": 0.4651,
+   "peor": 0.3387,
+   "mejor": 0.6984,
+   "mediana_2032": 0.1755,
+   "pierde": 0,
+   "caminos": 11,
+   "red_mas_cara": 0,
+   "usdc_final": 8420
+  },
+  "piso_tardio": {
+   "mediana": 0.5694,
+   "peor": 0.4707,
+   "mejor": 0.8103,
+   "mediana_2032": 0.2633,
+   "pierde": 0,
+   "caminos": 11,
+   "red_mas_cara": 0,
+   "usdc_final": 22752
+  },
+  "bear_largo": {
+   "mediana": 0.0761,
+   "peor": -0.03,
+   "mejor": 0.2136,
+   "mediana_2032": 0.2396,
+   "pierde": 2,
+   "caminos": 11,
+   "red_mas_cara": 2,
+   "usdc_final": 41076
+  },
+  "crash_ventana": {
+   "mediana": 0.4578,
+   "peor": 0.3539,
+   "mejor": 0.6197,
+   "mediana_2032": 0.1988,
+   "pierde": 0,
+   "caminos": 11,
+   "red_mas_cara": 0,
+   "usdc_final": 12676
+  },
+  "supercycle": {
+   "mediana": -0.0936,
+   "peor": -0.2964,
+   "mejor": 0.0741,
+   "mediana_2032": -0.111,
+   "pierde": 10,
+   "caminos": 11,
+   "red_mas_cara": 1,
+   "usdc_final": 111779
+  },
+  "lateral_alto": {
+   "mediana": 0.126,
+   "peor": 0.0425,
+   "mejor": 0.1977,
+   "mediana_2032": 0.074,
+   "pierde": 0,
+   "caminos": 11,
+   "red_mas_cara": 3,
+   "usdc_final": 3613
+  },
+  "ciclo_largo": {
+   "mediana": -0.0611,
+   "peor": -0.2078,
+   "mejor": 0.0172,
+   "mediana_2032": 0.0211,
+   "pierde": 9,
+   "caminos": 11,
+   "red_mas_cara": 10,
+   "usdc_final": 57433
+  },
+  "cripto_invierno": {
+   "mediana": 0.3474,
+   "peor": 0.0694,
+   "mejor": 0.5204,
+   "mediana_2032": 0.1838,
+   "pierde": 0,
+   "caminos": 11,
+   "red_mas_cara": 0,
+   "usdc_final": 50878
+  }
+ },
+ "historia": {
+  "2016–2020": {
+   "btc_eq": 20.3876,
+   "vs": 0.1436
+  },
+  "2020–2024": {
+   "btc_eq": 2.5964,
+   "vs": 0.4068
+  },
+  "2024–2026": {
+   "btc_eq": 0.3885,
+   "vs": 0.2609
+  },
+  "2016–2026": {
+   "btc_eq": 52.7178,
+   "vs": 0.4952
+  }
+ },
+ "segundos": 45
+}

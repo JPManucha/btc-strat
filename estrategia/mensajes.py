@@ -23,7 +23,20 @@ def btc(x: float) -> str:
     return _n(x, 6) + " BTC"
 
 
-def bloque_accion(a: Accion) -> str:
+def confirmador(estado: dict, cfg: dict) -> tuple[str, bool] | None:
+    """Reserve Risk como confirmador de compras: no dispara nada, solo dice si acompaña."""
+    c = cfg.get("confirmadores", {}).get("reserve_risk", {})
+    rr = estado.get("reserve_risk") or {}
+    if not c.get("activo", True) or rr.get("valor") is None:
+        return None
+    u = c.get("umbral_piso", 0.0007)
+    v = rr["valor"]
+    if v < u:
+        return (f"Reserve Risk {_n(v, 5)} < {_n(u, 4)}: zona de piso histórica, confirma la compra", True)
+    return (f"Reserve Risk {_n(v, 5)} ≥ {_n(u, 4)}: fuera de la zona de piso histórica, no confirma (la regla igual vale)", False)
+
+
+def bloque_accion(a: Accion, conf: tuple[str, bool] | None = None) -> str:
     e = html.escape
     out = [f"{ICONO.get(a.tipo, '•')} <b>{e(a.titulo)}</b>"]
     if a.usd:
@@ -32,6 +45,8 @@ def bloque_accion(a: Accion) -> str:
         out.append(f"Por qué: {e(a.motivo)}")
     for c in a.condiciones:
         out.append(f"  {'✅' if c.cumple else '❌'} {e(c.nombre)}: {e(c.detalle)}")
+    if conf and a.tipo in ("compra", "recompra"):
+        out.append(f"🔎 Confirmador: {'✅' if conf[1] else '⚪'} {e(conf[0])}")
     if a.id:
         out.append(f"👉 Confirmá con los botones o con /hecho {a.id} (id <code>{a.id}</code>)")
     return "\n".join(out)
@@ -49,6 +64,7 @@ def contexto(ind: Indicadores, precio: float, estado: dict, cfg: dict) -> str:
     lineas = [
         f"<b>Mercado</b>: BTC ahora {usd(precio)} · MVRV {_n(ind.mvrv, 2)} (dato del {ind.fecha_dato:%d/%m/%Y})",
         f"Umbrales del ciclo: vende con MVRV ≥ {_n(ind.venta, 2)} · recompra con MVRV &lt; {_n(ind.recompra, 2)}",
+        *([f"Confirmador de compras: {html.escape(conf[0])}"] if (conf := confirmador(estado, cfg)) else []),
         f"Meses desde el halving: {_n(ind.meses_halving, 1)} (ventana de venta: {cfg['ventas']['meses_desde_halving'][0]}–{cfg['ventas']['meses_desde_halving'][1]})",
         f"<b>Tu cartera</b> ({_etiqueta_cartera(cfg)}): {btc(estado['btc'])} + {usd(estado['usdc'])} en USDC · núcleo {btc(nuc)}"
         + (f" · deuda de adelanto {usd(estado['deuda_adelanto_usd'])}" if estado["deuda_adelanto_usd"] > 0 else ""),
@@ -81,7 +97,8 @@ def fase(ind: Indicadores, cfg: dict, estado: dict | None = None) -> str:
 def armar(titulo: str, acciones: list[Accion], ind: Indicadores, precio: float, estado: dict, cfg: dict) -> tuple[str, str, str]:
     """Devuelve (asunto, html, texto)."""
     partes = [f"<b>{html.escape(titulo)}</b>"]
-    partes += [bloque_accion(a) for a in acciones] or ["Sin operaciones esta vez."]
+    conf = confirmador(estado, cfg)
+    partes += [bloque_accion(a, conf) for a in acciones] or ["Sin operaciones esta vez."]
     partes += [f"<i>{html.escape(fase(ind, cfg, estado))}</i>", contexto(ind, precio, estado, cfg)]
     cuerpo = "\n\n".join(partes)
     urg = any(a.urgente for a in acciones)
@@ -125,6 +142,7 @@ def email(titulo: str, acciones: list[Accion], ind: Indicadores, precio: float, 
     """Mail HTML con estilos en línea (compatible con Gmail)."""
     e = html.escape
     tarjetas = []
+    conf = confirmador(estado, cfg)
     for a in acciones:
         c = COLOR.get(a.tipo, "#6b7280")
         conds = "".join(
@@ -139,6 +157,9 @@ def email(titulo: str, acciones: list[Accion], ind: Indicadores, precio: float, 
             f"<div style='font-size:20px;font-weight:bold;color:#111;margin-top:4px'>{e(a.titulo)}</div>{monto}"
             + (f"<p style='font-size:15px;color:#333;margin:12px 0 6px'><b>Por qué:</b> {e(a.motivo)}</p>" if a.motivo else "")
             + (f"<table style='border-collapse:collapse;margin-top:4px'>{conds}</table>" if conds else "")
+            + (f"<div style='margin-top:8px;padding:8px 10px;border-radius:8px;font-size:13px;"
+               f"background:{'#e8f7f1' if conf[1] else '#f3f4f6'};color:{'#00664f' if conf[1] else '#555'}'>"
+               f"🔎 <b>Confirmador:</b> {e(conf[0])}</div>" if conf and a.tipo in ('compra', 'recompra') else "")
             + (botones_mail(a, buzon) if a.id and buzon else "")
             + "</div>")
     if not tarjetas:
@@ -152,6 +173,7 @@ def email(titulo: str, acciones: list[Accion], ind: Indicadores, precio: float, 
         fila(f"MVRV (dato del {ind.fecha_dato:%d/%m})", _n(ind.mvrv, 2)),
         fila("Vende con MVRV ≥", _n(ind.venta, 2)),
         fila("Recompra con MVRV &lt;", _n(ind.recompra, 2)),
+        *([fila("Reserve Risk (confirmador)", ("✅ " if conf[1] else "⚪ ") + _n(estado["reserve_risk"]["valor"], 5))] if conf else []),
         fila("Meses desde el halving", f"{_n(ind.meses_halving, 1)} (ventana {a_}–{b_})"),
     ])
     cartera = "".join([

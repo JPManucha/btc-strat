@@ -1,0 +1,42 @@
+name: Simulaciones de estrés
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["estrategia/**", "config.yml", "estres/**", "requirements.txt"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: estres-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  estres:
+    name: Simulaciones de estrés
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Base de comparación (la de main)
+        run: |
+          git show "origin/${{ github.base_ref || 'main' }}:estres/base.json" > /tmp/base_main.json 2>/dev/null \
+            || cp estres/base.json /tmp/base_main.json
+      - name: Correr las simulaciones y comparar
+        run: python -m estres --base /tmp/base_main.json --procesos "$(nproc)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resultados-estres
+          path: |
+            estres/ultimo.md
+            estres/ultimo.json

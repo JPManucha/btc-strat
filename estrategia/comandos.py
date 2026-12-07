@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from . import pendientes
+from . import pendientes, revision
 from .reglas import anotar
 
 AYUDA = (
@@ -13,6 +13,7 @@ AYUDA = (
     "/hecho V250310 — confirmar una acción tal cual se recomendó\n"
     "/hecho V250310 1450 0.018 — confirmarla con otro monto (USD, BTC)\n"
     "/no V250310 — no la hiciste: deja de recordarla\n"
+    "/revisado superciclo-2024 — ya revisaste una alerta del modelo: deja de recordarla\n"
     "/panel — te mando el panel (resumen, gráficos y simulador)\n"
     "/compra 0.0123 1000 — registrar una compra (BTC, USD)\n"
     "/venta 0.02 2500 — registrar una venta\n"
@@ -44,11 +45,21 @@ def procesar(texto: str, estado: dict, aporte: float = 0.0) -> str:
             return "__PANEL__"
         if cmd == "/pendientes":
             pend = estado.get("pendientes", {})
-            if not pend:
+            revs = estado.get("revisiones_pendientes", {})
+            if not pend and not revs:
                 return "No tenés nada pendiente de confirmar."
-            return "<b>Pendientes</b>\n" + "\n".join(
-                f"<code>{i}</code> {p['titulo']} — USD {p['usd']:,.0f} (vence {p['vence'][8:]}/{p['vence'][5:7]})"
-                for i, p in pend.items())
+            partes = []
+            if pend:
+                partes.append("<b>Pendientes</b>\n" + "\n".join(
+                    f"<code>{i}</code> {p['titulo']} — USD {p['usd']:,.0f} (vence {p['vence'][8:]}/{p['vence'][5:7]})"
+                    for i, p in pend.items()))
+            if revs:
+                partes.append("<b>Revisiones del modelo sin marcar</b>\n" + "\n".join(
+                    f"<code>/revisado {k}</code> — {revision.html_esc(r['titulo'])} (desde {r['desde'][8:]}/{r['desde'][5:7]})"
+                    for k, r in revs.items()))
+            return "\n\n".join(partes)
+        if cmd == "/revisado":
+            return revision.marcar_revisada(estado, p[1] if len(p) > 1 else None)
         if cmd == "/hecho":
             u = _num(p[2]) if len(p) > 2 else None
             b = _num(p[3]) if len(p) > 3 else None
@@ -71,7 +82,10 @@ def procesar(texto: str, estado: dict, aporte: float = 0.0) -> str:
             return f"Registrado {cmd[1:]}: {b} BTC por USD {u:,.0f}. Ahora tenés {estado['btc']:.6f} BTC y USD {estado['usdc']:,.0f} en USDC."
         if cmd == "/ajustar":
             campo = CAMPOS[p[1].lower()]
+            viejo = estado.get(campo, 0.0)
             estado[campo] = _num(p[2])
+            if campo == "usdc":   # la referencia de precio de los USDC se escala con el ajuste
+                estado["usdc_ref_btc"] = estado.get("usdc_ref_btc", 0.0) * (estado["usdc"] / viejo if viejo > 0 else 0.0)
             anotar(estado, dt.date.today(), "ajuste", 0, 0, f"{p[1].lower()} = {p[2]}")
             if campo == "btc":
                 estado["btc_maximo"] = max(estado["btc_maximo"], estado["btc"])

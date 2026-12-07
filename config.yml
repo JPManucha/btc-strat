@@ -13,6 +13,20 @@ ventas:
   dias_euforia: 90            # el MVRV tocó el umbral en los últimos 90 días
   umbral_minimo: 1.5
 
+revision_modelo:              # alertas cuando un supuesto de la estrategia puede estar fallando (no cambian reglas)
+  activa: true
+  recordar_cada_dias: 3        # te la recuerdo (con el texto para la IA) hasta que mandes /revisado
+  superciclo_sobre_referencia: 1.3   # 4 semanas con el precio 30% arriba de tu precio de venta, pasada la ventana
+  meses_sin_piso: 40          # mes del ciclo en que preocupa no haber visto el piso
+  techo_sobre_umbral: 1.5     # MVRV 50% arriba del umbral de venta: ciclo más fuerte que lo extrapolado
+  salto_precio: 0.3           # saltos diarios que suelen ser errores de datos
+  salto_mvrv: 0.25
+
+confirmadores:
+  reserve_risk:
+    activo: true              # se muestra junto a compras y recompras; no dispara ni frena nada
+    umbral_piso: 0.0007       # pisos históricos: 0,00063 (2015), 0,00068 (2018), 0,00070 (2020), 0,00041 (2022)
+
 pausa_aporte:
   activa: true                # desde la primera venta del ciclo, el aporte se guarda en USDC
                               # hasta la zona de recompra (o el mes de la red de seguridad)
@@ -20,6 +34,9 @@ pausa_aporte:
 recompra:
   fraccion_mensual: 0.3333    # un tercio de los USDC por mes con MVRV bajo el umbral
   red_seguridad_meses: 33     # desde este mes post-halving, recomprar aunque el MVRV no baje
+  red_con_tope: false         # true: la red solo recompra por debajo del precio al que salieron los USDC (nunca más caro).
+                              #   Pruebas de estrés: +0,8 pp de promedio, pero en un "superciclo" la pérdida pasa de −9% a −15%.
+  proteccion_sobre_referencia: 1.5    # con tope: si el precio supera en 50% esa referencia, recompra 1/3 por mes (corta la pérdida)
   fraccion_red: 0.1667        # un sexto por mes
   umbral_minimo: 1.0
 

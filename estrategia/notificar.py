@@ -44,7 +44,7 @@ def enviar_telegram(html_msg: str, botones: list | None = None) -> None:
 
 
 def leer_comandos(offset: int) -> tuple[list[str], int]:
-    """Mensajes y botones nuevos de tu chat. Los botones se traducen a /hecho ID o /no ID."""
+    """Mensajes y botones nuevos de tu chat. Los botones se traducen a /hecho ID, /no ID o /revisado CLAVE."""
     token, chat = os.environ["TELEGRAM_BOT_TOKEN"], str(os.environ["TELEGRAM_CHAT_ID"])
     r = requests.get(TG.format(token=token, metodo="getUpdates"), params={"offset": offset + 1, "timeout": 0}, timeout=30)
     r.raise_for_status()
@@ -57,12 +57,12 @@ def leer_comandos(offset: int) -> tuple[list[str], int]:
         cb = u.get("callback_query") or {}
         if str(cb.get("message", {}).get("chat", {}).get("id")) == chat and ":" in cb.get("data", ""):
             verbo, pid = cb["data"].split(":", 1)
-            textos.append(f"/{'hecho' if verbo == 'ok' else 'no'} {pid}")
+            textos.append(f"/{ {'ok': 'hecho', 'rev': 'revisado'}.get(verbo, 'no')} {pid}")
     return textos, ultimo
 
 
 def leer_confirmaciones_mail(vistos: list[str], dias: int = 14) -> list[tuple[str, str]]:
-    """Mails con asunto '[BTC] HECHO <id>' o '[BTC] NO <id>' enviados desde tu dirección.
+    """Mails con asunto '[BTC] HECHO <id>', '[BTC] NO <id>' o '[BTC] REVISADO <clave>' enviados desde tu dirección.
 
     Busca en la bandeja de entrada y en Enviados (si te escribís a vos mismo, Gmail lo guarda ahí).
     Devuelve [(message-id, asunto + cuerpo)] de los que todavía no se procesaron.
@@ -91,7 +91,7 @@ def leer_confirmaciones_mail(vistos: list[str], dias: int = 14) -> list[tuple[st
                 if mid in vistos or parseaddr(msg.get("From", ""))[1].lower() not in permitidos:
                     continue
                 asunto = str(make_header(decode_header(msg.get("Subject", ""))))
-                if not re.search(r"\[BTC\]\s*(HECHO|NO)\b", asunto, re.I):
+                if not re.search(r"\[BTC\]\s*(HECHO|NO|REVISADO)\b", asunto, re.I):
                     continue
                 cuerpo = ""
                 for parte in msg.walk():
@@ -146,16 +146,27 @@ def enviar_email(asunto: str, html_msg: str, texto: str, email_html: str | None 
         s.send_message(msg)
 
 
+CANALES: dict[str, tuple[bool, str]] = {}   # resultado del último envío por canal (para el health check)
+
+
 def enviar(asunto: str, html_msg: str, texto: str, cfg: dict, email_html: str | None = None,
            botones: list | None = None, adjunto: str | None = None) -> list[str]:
-    """Envía por los canales configurados. Devuelve los canales usados."""
+    """Envía por los canales configurados. Si un canal falla, sigue con el otro. Devuelve los canales que funcionaron."""
     usados = []
     if cfg["notificaciones"].get("telegram") and telegram_activo():
-        enviar_telegram(html_msg, botones)
-        if adjunto:
-            enviar_documento(adjunto, "Panel: resumen, gráficos y simulador. Abrilo en el navegador.")
-        usados.append("telegram")
+        try:
+            enviar_telegram(html_msg, botones)
+            if adjunto:
+                enviar_documento(adjunto, "Panel: resumen, gráficos y simulador. Abrilo en el navegador.")
+            usados.append("telegram")
+            CANALES["telegram"] = (True, "")
+        except Exception as ex:  # noqa: BLE001
+            CANALES["telegram"] = (False, str(ex))
     if cfg["notificaciones"].get("email") and email_activo():
-        enviar_email(asunto, html_msg, texto, email_html, adjunto)
-        usados.append("email")
+        try:
+            enviar_email(asunto, html_msg, texto, email_html, adjunto)
+            usados.append("email")
+            CANALES["email"] = (True, "")
+        except Exception as ex:  # noqa: BLE001
+            CANALES["email"] = (False, str(ex))
     return usados

@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import yaml
 
-from . import comandos, datos, mensajes, notificar, panel, pendientes
+from . import comandos, datos, mensajes, notificar, panel, pendientes, revision, salud
 from .reglas import Accion, aplicar, evaluar_mes, evaluar_prestamo, evaluar_semana, indicadores, halvings, epoca
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -103,6 +103,34 @@ def revisar(hoy: dt.date, df: pd.DataFrame, precio: float, estado: dict, cfg: di
     return salidas
 
 
+def html_escape(s: str) -> str:
+    import html
+    return html.escape(s)
+
+
+def avisar_salud(estado: dict, enviar) -> None:
+    """Registra cómo anduvieron los canales y manda las alertas del health check (una vez por problema)."""
+    for canal, (ok, err) in notificar.CANALES.items():
+        salud.registrar(estado, canal, ok, err)
+    notificar.CANALES.clear()
+    for titulo, texto, _ in salud.evaluar(estado):
+        enviar(f"BTC: {titulo}", f"<b>{html_escape(titulo)}</b>\n{html_escape(texto)}", f"{titulo}\n{texto}")
+    for canal, (ok, err) in notificar.CANALES.items():   # si el aviso salió por un solo canal, queda registrado
+        salud.registrar(estado, canal, ok, err)
+    notificar.CANALES.clear()
+
+
+def ping(ok: bool) -> None:
+    """'Hombre muerto': si configurás HEALTHCHECK_URL (healthchecks.io, gratis), te avisa si la app deja de correr."""
+    url = os.getenv("HEALTHCHECK_URL")
+    if url:
+        try:
+            import requests
+            requests.get(url + ("" if ok else "/fail"), timeout=10)
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--forzar", action="append", default=[], choices=["semanal", "mensual"])
@@ -128,22 +156,30 @@ def main(argv=None) -> int:
         try:
             textos, estado["telegram_offset"] = notificar.leer_comandos(estado.get("telegram_offset", 0))
             respuestas = [comandos.procesar(t, estado, aporte) for t in textos]
+            salud.registrar(estado, "telegram", True)
         except Exception as ex:  # noqa: BLE001
             print("No pude leer Telegram:", ex, file=sys.stderr)
+            salud.registrar(estado, "telegram", False, str(ex))
     # 1b) confirmaciones que mandaste por mail
     if not a.no_enviar and notificar.email_activo() and cfg.get("confirmacion", {}).get("activa"):
         try:
             vistos = estado.setdefault("mails_procesados", [])
             for mid, texto in notificar.leer_confirmaciones_mail(vistos):
                 vistos.append(mid)
+                rev = revision.interpretar_mail(texto)
+                if rev:
+                    respuestas.append(revision.marcar_revisada(estado, rev))
+                    continue
                 r = pendientes.interpretar(texto)
                 if r:
                     verbo, pid, u, b = r
                     respuestas.append(pendientes.confirmar(pid, estado, aporte, u, b, "mail") if verbo == "hecho"
                                       else pendientes.descartar(pid, estado))
             del vistos[:-100]
+            salud.registrar(estado, "imap", True)
         except Exception as ex:  # noqa: BLE001
             print("No pude leer el mail:", ex, file=sys.stderr)
+            salud.registrar(estado, "imap", False, str(ex))
 
     # fuera del horario de avisos solo se procesan confirmaciones
     ahora = dt.datetime.now(ZONA)
@@ -152,23 +188,50 @@ def main(argv=None) -> int:
             if r and r not in ("__ESTADO__", "__PANEL__"):
                 notificar.responder(r, cfg)
         if not a.no_enviar:
+            avisar_salud(estado, enviar)
             ruta_estado.write_text(json.dumps(estado, indent=2, ensure_ascii=False), "utf-8")
+            ping(True)
         return 0
+
+    # Reserve Risk (confirmador de compras): una consulta por día, BGeometrics limita el plan gratis
+    rr = estado.get("reserve_risk") or {}
+    if not a.csv and rr.get("consultado") != ahora.date().isoformat():
+        try:
+            v, f = datos.reserve_risk()
+            estado["reserve_risk"] = {"valor": v, "fecha": f, "consultado": ahora.date().isoformat()}
+            salud.registrar(estado, "bgeometrics", True)
+        except Exception as ex:  # noqa: BLE001 - es solo informativo
+            print("No pude leer el Reserve Risk:", ex, file=sys.stderr)
+            salud.registrar(estado, "bgeometrics", False, str(ex))
 
     # 2) datos
     desde = (pd.Timestamp(hoy) - pd.Timedelta(days=1500)).date()
     desde = min(desde, halvings(cfg)[max(0, epoca(pd.Timestamp(hoy), cfg) - 1)].date())
     try:
         df = datos.leer_csv(a.csv) if a.csv else datos.descargar_serie(desde)
+        if not a.csv:
+            salud.registrar(estado, "coinmetrics", True)
     except Exception as ex:  # noqa: BLE001
-        enviar("BTC: no pude revisar la estrategia", f"No pude descargar datos: {ex}", f"No pude descargar datos: {ex}")
-        return 1
+        print("No pude descargar datos de Coin Metrics:", ex, file=sys.stderr)
+        if not a.no_enviar:   # se avisa por el health check (una vez), no en cada corrida
+            salud.registrar(estado, "coinmetrics", False, str(ex))
+            avisar_salud(estado, enviar)
+            ruta_estado.write_text(json.dumps(estado, indent=2, ensure_ascii=False), "utf-8")
+            ping(False)
+        return 0
     df = df[df.index < pd.Timestamp(hoy)]
-    precio = (datos.precio_actual() if not a.csv else None) or float(df["precio"].iloc[-1])
+    if not a.csv:
+        atraso = (pd.Timestamp(hoy) - df.index[-1]).days
+        salud.registrar(estado, "datos_frescos", atraso <= 3, f"el último dato es del {df.index[-1]:%d/%m/%Y} ({atraso} días)")
+    vivo = datos.precio_actual() if not a.csv else None
+    if not a.csv:
+        salud.registrar(estado, "coingecko", vivo is not None, "sin respuesta")
+    precio = vivo or float(df["precio"].iloc[-1])
 
     # 3) revisión
     salidas = revisar(hoy, df, precio, estado, cfg, set(a.forzar))
     ind = estado.pop("_ind")
+    alertas_modelo = revision.evaluar(df, ind, estado, cfg, hoy, precio)
     # panel: resumen + gráficos + simulador
     ruta_panel = Path(a.panel) if a.panel else RAIZ / "panel.html"
     try:
@@ -188,6 +251,17 @@ def main(argv=None) -> int:
             print("AVISO: no hay Telegram ni mail configurados; el mensaje no se mandó. "
                   "Revisá los secrets TELEGRAM_* y SMTP_*/EMAIL_TO.", file=sys.stderr)
         filas += [[hoy.isoformat(), x.tipo, x.titulo, round(x.usd, 2), round(x.btc, 8), round(precio), round(ind.mvrv, 3), x.motivo] for x in acciones]
+    # alertas de revisión del modelo: se mandan con el texto para la IA y se recuerdan hasta /revisado
+    buzon = os.getenv("SMTP_USER")
+    for clave, titulo, texto in alertas_modelo:
+        pr = revision.prompt_claude(titulo, texto, ind, estado, cfg, precio, hoy)
+        revision.registrar_pendiente(estado, clave, titulo, texto, pr, hoy)
+        asunto, h, t, m, bt = revision.mensaje(clave, estado["revisiones_pendientes"][clave], buzon)
+        enviar(asunto, h, t, m, bt)
+    cada = cfg.get("revision_modelo", {}).get("recordar_cada_dias", 3)
+    for clave in revision.para_recordar(estado, hoy, cada):
+        asunto, h, t, m, bt = revision.mensaje(clave, estado["revisiones_pendientes"][clave], buzon, recordatorio=True)
+        enviar(asunto, h, t, m, bt)
     for r in respuestas:
         if r == "__ESTADO__":
             r = mensajes.contexto(ind, precio, estado, cfg)
@@ -202,6 +276,9 @@ def main(argv=None) -> int:
             notificar.responder(r, cfg)
     if filas and not a.no_enviar:
         registrar(filas, RAIZ / "registro.csv")
+    if not a.no_enviar:
+        avisar_salud(estado, enviar)
+        ping(True)
     if not a.no_enviar and not a.fecha:
         ruta_estado.write_text(json.dumps(estado, indent=2, ensure_ascii=False), "utf-8")
     if not salidas:

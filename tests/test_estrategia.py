@@ -317,3 +317,228 @@ def test_cli_de_punta_a_punta(tmp_path, capsys):
     salida = capsys.readouterr().out
     assert r == 0 and "Vender 3% de tus BTC" in salida
     assert panel.exists() and "Pasos ejecutados" in panel.read_text("utf-8")
+
+
+def test_reserve_risk_confirma_compras_sin_cambiar_acciones():
+    c = cfg()
+    e = estado(btc=0.5, btc_maximo=0.5, ultima_semanal="2022-W27")
+    d = DF[DF.index < "2022-07-05"]
+    sin = [a.tipo for a in evaluar_mes(indicadores(d, pd.Timestamp("2022-07-05"), c, e), 20000, c, dict(e))]
+    e["reserve_risk"] = {"valor": 0.00045, "fecha": "2022-07-04", "consultado": "2022-07-05"}
+    con = evaluar_mes(indicadores(d, pd.Timestamp("2022-07-05"), c, e), 20000, c, e)
+    assert [a.tipo for a in con] == sin                      # no dispara ni frena nada
+    asunto, html_msg, texto = mensajes.armar("Aporte", con, indicadores(d, pd.Timestamp("2022-07-05"), c, e), 20000, e, c)
+    assert "Confirmador: ✅ Reserve Risk 0,00045" in texto
+    e["reserve_risk"]["valor"] = 0.002
+    assert "no confirma" in mensajes.confirmador(e, c)[0] and mensajes.confirmador(e, c)[1] is False
+    e.pop("reserve_risk")
+    assert mensajes.confirmador(e, c) is None
+
+
+
+def test_red_con_tope_no_recompra_mas_caro_y_protege():
+    from estrategia.reglas import precio_referencia, aplicar, Accion
+    c = cfg()
+    c["recompra"]["red_con_tope"] = True
+    e = estado(btc=1.0, btc_maximo=1.0)
+    aplicar([Accion("venta", "v", usd=10000, btc=0.1)], e, 1000)          # vendió a 100.000
+    assert precio_referencia(e) == pytest.approx(100000)
+    ind = indicadores(DF, pd.Timestamp("2023-04-05"), c, e)                # mes 35 del ciclo 2020, MVRV > umbral
+    ind.mvrv, ind.recompra = 1.5, 1.0
+    ind.media20 = 120000
+    acc = evaluar_mes(ind, 120000, c, e)
+    assert any(a.tipo == "aviso" and "en espera" in a.titulo for a in acc) and not any(a.tipo == "recompra" for a in acc)
+    ind.media20 = 160000
+    assert any("protección" in a.titulo for a in evaluar_mes(ind, 160000, c, e))
+    acc = evaluar_mes(ind, 90000, c, e); ind.media20 = 90000
+    assert any("red de seguridad" in a.titulo for a in evaluar_mes(ind, 90000, c, e))
+    aplicar([Accion("recompra", "r", usd=5000, btc=0.05)], e, 1000)        # la referencia baja en proporción
+    assert precio_referencia(e) == pytest.approx(100000)
+
+
+# ------------------------------------------------------------------ health check y revisión del modelo
+def test_health_check_avisa_una_vez_y_cuando_se_recupera():
+    import datetime as _dt
+    from estrategia import salud
+    e = estado()
+    t0 = _dt.datetime(2026, 12, 7, 10, tzinfo=_dt.timezone.utc)
+    salud.registrar(e, "coinmetrics", False, "timeout", t0)
+    assert salud.evaluar(e, t0 + _dt.timedelta(hours=1)) == []                 # dentro de la tolerancia (3 h)
+    salud.registrar(e, "coinmetrics", False, "timeout", t0 + _dt.timedelta(hours=4))
+    al = salud.evaluar(e, t0 + _dt.timedelta(hours=4))
+    assert len(al) == 1 and "Coin Metrics" in al[0][0] and "timeout" in al[0][1]
+    assert salud.evaluar(e, t0 + _dt.timedelta(hours=5)) == []                 # no repite
+    salud.registrar(e, "coinmetrics", True, "", t0 + _dt.timedelta(hours=6))
+    al = salud.evaluar(e, t0 + _dt.timedelta(hours=6))
+    assert len(al) == 1 and al[0][2] is True and "volvió" in al[0][0]
+
+
+def test_si_telegram_falla_igual_sale_por_mail(monkeypatch):
+    from estrategia import notificar
+    for k, v in {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "1", "SMTP_HOST": "h", "SMTP_USER": "u",
+                 "SMTP_PASS": "p", "EMAIL_TO": "t"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(notificar, "enviar_telegram", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("telegram caído")))
+    enviados = []
+    monkeypatch.setattr(notificar, "enviar_email", lambda *a, **k: enviados.append(a[0]))
+    notificar.CANALES.clear()
+    usados = notificar.enviar("asunto", "<b>x</b>", "x", cfg())
+    assert usados == ["email"] and enviados == ["asunto"] and notificar.CANALES["telegram"][0] is False
+
+
+def test_revision_del_modelo_superciclo_y_datos_raros():
+    from estrategia import revision
+    from estrategia.reglas import aplicar, Accion
+    c = cfg()
+    e = estado(btc=1.0, btc_maximo=1.0, epoca_actual="2020", ultima_epoca_revisada="2020")
+    aplicar([Accion("venta", "v", usd=4000, btc=0.1)], e, 1000)                # vendió a 40.000
+    d = DF[DF.index < "2023-12-05"]                                             # mes 43: precio ~ 37–44k
+    ind = indicadores(d, pd.Timestamp("2023-12-05"), c, e)
+    assert not any(k.startswith("superciclo") for k, _, _ in revision.evaluar(d, ind, e, c, dt.date(2023, 12, 5), 41000))
+    e2 = estado(btc=1.0, btc_maximo=1.0, epoca_actual="2020", ultima_epoca_revisada="2020")
+    aplicar([Accion("venta", "v", usd=2000, btc=0.1)], e2, 1000)               # vendió a 20.000: hoy +100%
+    al = revision.evaluar(d, ind, e2, c, dt.date(2023, 12, 5), 41000)
+    assert any(k.startswith("superciclo") for k, _, _ in al)
+    assert not revision.evaluar(d, ind, e2, c, dt.date(2023, 12, 6), 41000)     # una sola vez
+    raro = d.copy(); raro.iloc[-1, raro.columns.get_loc("precio")] *= 2
+    assert any(k.startswith("datos_raros") for k, _, _ in revision.evaluar(raro, ind, e2, c, dt.date(2023, 12, 5), 41000))
+    p = revision.prompt_claude("Posible superciclo", "texto", ind, e2, c, 41000, dt.date(2023, 12, 5))
+    assert "Sé crítico" in p and "precio de referencia de venta USD 20,000" in p
+
+
+def test_escenarios_de_estres_bien_formados():
+    from estres.escenarios import ESCENARIOS, montecarlo
+    for n, (desc, pts) in {**ESCENARIOS, **montecarlo(10)}.items():
+        xs = [x for x, _ in pts]
+        assert xs[0] == 0 and xs[-1] == 96 and all(y > 0 for _, y in pts), n
+    assert montecarlo(5) == montecarlo(5)                                        # reproducible
+
+
+# ------------------------------------------------------------------ recordatorio de revisiones del modelo
+def _alerta_pendiente(e, hoy=dt.date(2026, 12, 1)):
+    from estrategia import revision
+    revision.registrar_pendiente(e, "superciclo-2024", "Posible superciclo", "El precio sigue arriba.",
+                                 "Tengo una estrategia de BTC... Sé crítico: ¿siguen siendo válidos los supuestos?", hoy)
+
+
+def test_revision_se_recuerda_cada_3_dias_con_el_texto_para_la_ia():
+    from estrategia import revision
+    e = estado()
+    _alerta_pendiente(e)
+    assert revision.para_recordar(e, dt.date(2026, 12, 2), 3) == []              # todavía no
+    assert revision.para_recordar(e, dt.date(2026, 12, 4), 3) == ["superciclo-2024"]
+    assert revision.para_recordar(e, dt.date(2026, 12, 5), 3) == []              # el próximo, 3 días después
+    assert revision.para_recordar(e, dt.date(2026, 12, 7), 3) == ["superciclo-2024"]
+    r = e["revisiones_pendientes"]["superciclo-2024"]
+    assert r["recordatorios"] == 2
+    asunto, h, t, m, bt = revision.mensaje("superciclo-2024", r, "yo@gmail.com", recordatorio=True)
+    assert "Recordatorio" in asunto and "desde hace 6 días" in h
+    for cuerpo in (h, t, m):                                                     # el texto para la IA va en todos los canales
+        assert "Sé crítico" in cuerpo and "superciclo-2024" in cuerpo
+    assert bt == [[{"text": "✅ Ya lo revisé", "callback_data": "rev:superciclo-2024"}]]
+    assert "subject=%5BBTC%5D%20REVISADO%20superciclo-2024" in m                 # botón del mail
+
+
+def test_revisado_deja_de_recordar():
+    from estrategia import revision
+    e = estado()
+    _alerta_pendiente(e)
+    assert "/revisado superciclo-2024" in comandos.procesar("/pendientes", e)
+    assert "No encuentro" in comandos.procesar("/revisado otra-cosa", e)
+    assert "quedó revisada" in comandos.procesar("/revisado superciclo-2024", e)
+    assert e["revisiones_pendientes"] == {}
+    assert revision.para_recordar(e, dt.date(2027, 1, 1), 3) == []
+    assert comandos.procesar("/pendientes", e) == "No tenés nada pendiente de confirmar."
+
+
+def test_revisado_sin_clave_y_todas():
+    from estrategia import revision
+    e = estado()
+    _alerta_pendiente(e)
+    assert "quedó revisada" in comandos.procesar("/revisado", e)                 # una sola: no hace falta la clave
+    _alerta_pendiente(e)
+    revision.registrar_pendiente(e, "sin_piso-2024", "El piso del ciclo no llega", "x", "prompt", dt.date(2026, 12, 1))
+    assert "indicá cuál" in comandos.procesar("/revisado", e) and len(e["revisiones_pendientes"]) == 2
+    assert "marqué 2" in comandos.procesar("/revisado todas", e)
+    assert e["revisiones_pendientes"] == {}
+
+
+def test_alerta_nueva_queda_pendiente_y_no_se_duplica():
+    from estrategia import revision
+    from estrategia.reglas import Accion
+    c = cfg()
+    e = estado(btc=1.0, btc_maximo=1.0, epoca_actual="2020", ultima_epoca_revisada="2020")
+    aplicar([Accion("venta", "v", usd=2000, btc=0.1)], e, 1000)
+    d = DF[DF.index < "2023-12-05"]
+    ind = indicadores(d, pd.Timestamp("2023-12-05"), c, e)
+    al = revision.evaluar(d, ind, e, c, dt.date(2023, 12, 5), 41000)
+    for clave, titulo, texto in al:
+        revision.registrar_pendiente(e, clave, titulo, texto,
+                                     revision.prompt_claude(titulo, texto, ind, e, c, 41000, dt.date(2023, 12, 5)),
+                                     dt.date(2023, 12, 5))
+    assert any(k.startswith("superciclo") for k in e["revisiones_pendientes"])
+    assert all("Sé crítico" in r["prompt"] for r in e["revisiones_pendientes"].values())
+    assert not revision.evaluar(d, ind, e, c, dt.date(2023, 12, 6), 41000)      # no se vuelve a crear
+
+
+def test_boton_y_mail_de_revisado(monkeypatch):
+    from estrategia import notificar, revision
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"result": [{"update_id": 7, "callback_query": {"data": "rev:superciclo-2024",
+                                                                   "message": {"chat": {"id": 123}}}},
+                               {"update_id": 8, "callback_query": {"data": "ok:V250310", "message": {"chat": {"id": 123}}}}]}
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "123")
+    monkeypatch.setattr(notificar.requests, "get", lambda *a, **k: R())
+    textos, ultimo = notificar.leer_comandos(0)
+    assert textos == ["/revisado superciclo-2024", "/hecho V250310"] and ultimo == 8
+    assert revision.interpretar_mail("[BTC] REVISADO superciclo-2024\nYa lo revisé.") == "superciclo-2024"
+    assert revision.interpretar_mail("Re: [BTC] HECHO V250310") is None
+
+
+@pytest.mark.integracion
+def test_cli_recuerda_la_revision_con_el_texto_para_la_ia(tmp_path, capsys):
+    """La app completa reenvía la revisión pendiente (con el texto para la IA) cuando corresponde."""
+    from estrategia.main import main
+    e = estado(btc=0.62, btc_maximo=0.62, ultimo_mensual="2025-03")
+    _alerta_pendiente(e, dt.date(2025, 3, 5))
+    est = tmp_path / "estado.json"
+    est.write_text(json.dumps(e), "utf-8")
+    args = ["--csv", str(RAIZ / "tests" / "btc_2015_2026.csv"), "--no-enviar", "--estado", str(est),
+            "--config", str(RAIZ / "tests" / "config_prueba.yml"), "--panel", str(tmp_path / "p.html")]
+    assert main(args + ["--fecha", "2025-03-10"]) == 0
+    salida = capsys.readouterr().out
+    assert "Recordatorio — revisión del modelo: Posible superciclo" in salida
+    assert "Sé crítico" in salida and "/revisado superciclo-2024" in salida
+    assert "sin revisar" in (tmp_path / "p.html").read_text("utf-8")
+    assert main(args + ["--fecha", "2025-03-07"]) == 0                          # a los 2 días todavía no
+    assert "Recordatorio — revisión del modelo" not in capsys.readouterr().out
+
+
+def test_condiciones_de_compra_y_recompra():
+    from estrategia.reglas import condiciones_compra
+    c = cfg()
+    ind = indicadores(DF, pd.Timestamp("2022-12-01"), c, estado())                # piso de 2022
+    k = {x.nombre: x.cumple for x in condiciones_compra(ind, c, estado(usdc=3000))}
+    assert k == {"Compra mensual": True, "Zona de piso": True, "USDC para recomprar": True, "Red de seguridad": False}
+    e = estado(usdc=0, epoca_actual="2020", ventas_ciclo_actual=2, pausa={"epoca": "2020", "desde": "2021-11-01"})
+    k = {x.nombre: (x.cumple, x.detalle) for x in condiciones_compra(ind, c, e)}
+    assert k["Compra mensual"][0] is False and "pausa de techo" in k["Compra mensual"][1]
+    assert k["USDC para recomprar"] == (False, "no tenés USDC guardados")
+
+
+@pytest.mark.integracion
+def test_panel_muestra_condiciones_de_compra_y_rangos_cortos():
+    from estrategia import panel
+    c = cfg()
+    e = estado(btc=0.1, btc_maximo=0.1, historial=[{"fecha": "2026-05-20", "tipo": "venta", "usd": 300, "btc": 0.003,
+                                                    "precio": 80000, "origen": "x", "btc_total": 0.097, "usdc_total": 300}])
+    hoy = DF.index[-1]
+    ind = indicadores(DF, hoy, c, e)
+    h = panel.generar(DF, e, c, ind, float(DF["precio"].iloc[-1]), hoy.date())
+    assert "Condiciones de compra y recompra" in h and "Red de seguridad" in h
+    assert "['1S',7],['1M',30]" in h
+    assert "function fin(S)" in h                                                 # el eje llega hasta la última operación

@@ -51,6 +51,19 @@ def leer_csv(ruta: str) -> pd.DataFrame:
     return df[["PriceUSD", "CapMVRVCur"]].rename(columns={"PriceUSD": "precio", "CapMVRVCur": "mvrv"})
 
 
+BG_URL = "https://bitcoin-data.com/v1/reserve-risk/last"
+
+
+def reserve_risk() -> tuple[float, str]:
+    """Último Reserve Risk publicado por BGeometrics (plan gratis: pocas consultas por día, se pide una vez al día)."""
+    r = requests.get(BG_URL, timeout=TIMEOUT)
+    r.raise_for_status()
+    js = r.json()
+    if isinstance(js, list):
+        js = js[-1]
+    return float(js["reserveRisk"]), str(js.get("d", ""))
+
+
 def precio_actual() -> float | None:
     try:
         r = requests.get(CG_URL, params={"ids": "bitcoin", "vs_currencies": "usd"}, timeout=TIMEOUT)
