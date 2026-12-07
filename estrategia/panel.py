@@ -71,7 +71,7 @@ def grafico(series: list[dict], fechas: list[pd.Timestamp], alto=220, log=False,
     spec = {
         "id": cid, "h": alto, "log": log, "step": escalon, "fmt": fmt, "dias": dias, "grupo": grupo or cid,
         "t": [int(f.value // 10**6) for f in fechas],
-        "s": [{"n": x["nombre"], "c": x["color"],
+        "s": [{"n": x["nombre"], "c": x["color"], "d": x.get("trazo", ""),
                "v": [None if v is None or (isinstance(v, float) and math.isnan(v)) else round(float(v), 6)
                      for v in x["valores"]]} for x in series],
         "hl": [{"y": y, "n": n, "c": c} for y, n, c in lineas_h],
@@ -229,11 +229,11 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
         if len(fh) > 1:
             g_tenencia = ("<div class='card'><h2>Tus BTC en el tiempo</h2>"
                           "<div class='ley'><span><i style='background:#257de0'></i>Tus BTC</span>"
-                          "<span><i style='background:#00b894'></i>BTC + USDC (en BTC)</span>"
-                          "<span><i style='background:#999'></i>Solo DCA</span></div>"
+                          "<span><i style='background:#00b894'></i>BTC + USDC (en BTC, punteada)</span>"
+                          "<span><i style='background:#999'></i>Solo DCA (rayada)</span></div>"
                           + grafico([{"nombre": "Tus BTC", "valores": est, "color": "#257de0"},
-                                     {"nombre": "Con USDC", "valores": eq, "color": "#00b894"},
-                                     {"nombre": "Solo DCA", "valores": dca, "color": "#999999"}],
+                                     {"nombre": "Con USDC", "valores": eq, "color": "#00b894", "trazo": "2 3"},
+                                     {"nombre": "Solo DCA", "valores": dca, "color": "#999999", "trazo": "5 4"}],
                                     fh, 190, escalon=True, fmt_y=_fbtc, cid="gt") + "</div>")
 
     # ---- pendientes y pasos
@@ -417,7 +417,9 @@ function dibujar(S){
   let o=`<defs><clipPath id="c-${S.id}"><rect x="${ml}" y="${mt-4}" width="${pw}" height="${H-mb-mt+8}"/></clipPath></defs>`,tk=[];
   if(log){for(let e=-2;e<9;e++)for(const k of [1,2,5]){const v=k*10**e;if(v>=lo&&v<=hi)tk.push(v)}if(tk.length<3){tk=[];const n=4;for(let i=0;i<=n;i++)tk.push(Math.exp(Math.log(lo)+(Math.log(hi)-Math.log(lo))*i/n))}}
   else{let st=10**Math.floor(Math.log10((hi-lo)/4||1));st*=[1,2,2.5,5,10].find(k=>(hi-lo)/(st*k)<=5);for(let v=Math.ceil(lo/st)*st;v<=hi+1e-9;v+=st)tk.push(v)}
-  tk.forEach(v=>{o+=`<line class="grid" x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${ml-6}" y="${Y(v)+4}" text-anchor="end">${fy[S.fmt](v)}</text>`});
+  const dTk=tk.length>1?Math.max(0,Math.ceil(-Math.log10(Math.abs(tk[1]-tk[0]))-1e-9)):2;
+  const fTk=v=>S.fmt==='usd'||log?fy[S.fmt](v):nf(v,Math.min(8,Math.max(S.fmt==='btc'?3:2,dTk)));
+  tk.forEach(v=>{o+=`<line class="grid" x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${ml-6}" y="${Y(v)+4}" text-anchor="end">${fTk(v)}</text>`});
   const dias=(R.b-R.a)/DIA,cada=Math.max(1,Math.floor(pw/72));
   let paso=dias/cada;
   if(paso<20){const st=paso<3?1:paso<8?7:14;for(let t=Math.ceil(R.a/DIA/st)*st*DIA;t<=R.b;t+=st*DIA){const d=new Date(t);o+=`<text class="ax" x="${X(t)}" y="${H-6}" text-anchor="middle">${d.getDate()} ${MES[d.getMonth()]}</text>`}}
@@ -427,10 +429,14 @@ function dibujar(S){
   S.hl.forEach(l=>{if(l.y<lo||l.y>hi)return;o+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(l.y)}" y2="${Y(l.y)}" stroke="${l.c}" stroke-width="1.2" stroke-dasharray="5 4"/><text class="lb" x="${W-mr+6}" y="${Y(l.y)+4}">${l.n} ${nf(l.y,2)}</text>`});
   o+=`<g clip-path="url(#c-${S.id})">`;
   S.s.forEach(z=>{let p='',prev=null;for(let i=Math.max(0,i0-1);i<=Math.min(S.t.length-1,i1+1);i++){const v=z.v[i];if(v==null)continue;const x=X(S.t[i]),y=Y(v);if(S.step&&prev!==null)p+=`${x.toFixed(1)},${prev.toFixed(1)} `;p+=`${x.toFixed(1)},${y.toFixed(1)} `;prev=y}
-    o+=`<polyline points="${p}" fill="none" stroke="${z.c}" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>`});
+    o+=`<polyline points="${p}" fill="none" stroke="${z.c}" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"${z.d?` stroke-dasharray="${z.d}"`:''}/>`});
   S.mk.forEach(m=>{if(m.t<R.a||m.t>R.b)return;o+=`<circle cx="${X(m.t)}" cy="${Y(m.y)}" r="4" fill="${m.c}" stroke="#fff" stroke-width="1.5"><title>${m.txt}</title></circle>`});
   o+='</g>';
-  if(S.s.length>1)S.s.forEach(z=>{let u=null;for(let i=i1;i>=i0;i--)if(z.v[i]!=null){u=z.v[i];break}if(u!=null&&u>=lo&&u<=hi)o+=`<text class="lb" x="${W-mr+6}" y="${Y(u)+4}">${z.n}</text>`});
+  if(S.s.length>1){const lb=[];S.s.forEach(z=>{let u=null;for(let i=i1;i>=i0;i--)if(z.v[i]!=null){u=z.v[i];break}
+      if(u!=null&&u>=lo&&u<=hi)lb.push({y:Y(u),n:z.n,c:z.c})});
+    lb.sort((a,b)=>a.y-b.y);for(let i=1;i<lb.length;i++)lb[i].y=Math.max(lb[i].y,lb[i-1].y+13);
+    for(let i=lb.length-1;i>=0;i--){const tope=i<lb.length-1?lb[i+1].y-13:H-mb;if(lb[i].y>tope)lb[i].y=tope}
+    lb.forEach(q=>{o+=`<text class="lb" x="${W-mr+6}" y="${q.y+4}" style="fill:${q.c}">${q.n}</text>`})}
   o+=`<rect class="eje" x="0" y="${mt}" width="${ml}" height="${ph}" fill="transparent"/>`;
   o+=`<line class="cross" x1="0" x2="0" y1="${mt}" y2="${H-mb}" stroke="#999" visibility="hidden"/>`;
   let svg=box.querySelector('svg');
@@ -452,7 +458,7 @@ function instalar(S,box,svg){
   //  · rueda: zoom de fechas · Shift+rueda o rueda sobre el eje de precios: zoom de precio
   //  · arrastrar: mover fechas (con mouse también el precio) · arrastrar sobre el eje: estirar la escala
   //  · pellizco: horizontal = fechas, vertical = precio · doble clic / doble toque: volver
-  const lim=(a,b)=>{const t0=S.t[0],t1=S.t[S.t.length-1],min=14*DIA;let w=Math.max(min,Math.min(b-a,t1-t0));if(a<t0){a=t0}if(a+w>t1){a=t1-w}return{a,b:a+w}};
+  const lim=(a,b)=>{const t0=S.t[0],t1=S.t[S.t.length-1],min=Math.min(14*DIA,t1-t0);let w=Math.max(min,Math.min(b-a,t1-t0));if(a<t0){a=t0}if(a+w>t1){a=t1-w}return{a,b:a+w}};
   const aplicar=r=>{XR[S.grupo]=r;marcar(S.grupo);redibujar(S.grupo)};
   const T=v=>C().log?Math.log(Math.max(v,1e-9)):v,Ti=u=>C().log?Math.exp(u):u;
   const tbInputs=(l0,h0)=>{const tb=box.previousElementSibling;if(!tb||!tb.classList.contains('tb'))return;
