@@ -542,3 +542,24 @@ def test_panel_muestra_condiciones_de_compra_y_rangos_cortos():
     assert "Condiciones de compra y recompra" in h and "Red de seguridad" in h
     assert "['1S',7],['1M',30]" in h
     assert "function fin(S)" in h                                                 # el eje llega hasta la última operación
+
+
+@pytest.mark.integracion
+def test_encabezado_resume_el_health_check_y_lleva_al_detalle():
+    from estrategia import panel, salud
+    c = cfg()
+    e = estado(btc=0.1, btc_maximo=0.1)
+    hoy = DF.index[-1]
+    ind = indicadores(DF, hoy, c, e)
+    gen = lambda: panel.generar(DF, e, c, ind, float(DF["precio"].iloc[-1]), hoy.date())
+    assert "Datos: sin chequeos aún" in gen()
+    t = dt.datetime(2026, 5, 23, 12)
+    for k in salud.PROVEEDORES:
+        salud.registrar(e, k, True, ahora=t)
+    h = gen()
+    n = len(salud.PROVEEDORES)
+    assert f"Datos OK · {n}/{n} fuentes" in h and "href='#salud'" in h and "id='salud'" in h
+    salud.registrar(e, "bgeometrics", False, "HTTP 429", ahora=t)
+    assert "1 fuente con fallas: BGeometrics" in gen()
+    salud.registrar(e, "coingecko", False, "timeout", ahora=t)
+    assert "2 fuentes con fallas" in gen()

@@ -264,7 +264,17 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     filas_a = "".join(f"<li>{e(f)} · {e(revs[k]['titulo'] if k in revs else k.split('-')[0].replace('_', ' '))}"
                       + (f" · <b>⏳ sin revisar</b> (<code>/revisado {e(k)}</code>)" if k in revs else " · ✅")
                       + "</li>" for k, f in alertas)
-    salud_html = (f"<div class='card'><h2>Estado de los datos{info(AYUDA['salud'])}</h2>"
+    rs = salud.resumen(estado)
+    malos = [n for n, ok, _ in rs if not ok]
+    if not rs:
+        hc = ("gris", "⚪", "Datos: sin chequeos aún")
+    elif malos:
+        hc = ("mal", "🔴", f"{len(malos)} fuente{'s' if len(malos) > 1 else ''} con fallas" + (f": {malos[0]}" if len(malos) == 1 else ""))
+    else:
+        hc = ("ok", "🟢", f"Datos OK · {len(rs)}/{len(rs)} fuentes")
+    hc_html = (f"<a class='hc {hc[0]}' href='#salud' title='Ver el estado de cada fuente'>"
+               f"<span>{hc[1]}</span><b>{e(hc[2])}</b><small>ver detalle ↓</small></a>")
+    salud_html = (f"<div class='card' id='salud'><h2>Estado de los datos{info(AYUDA['salud'])}</h2>"
                   + (f"<div class='scroll'><table>{filas_s}</table></div>" if filas_s else "<p class='mut'>Todavía sin chequeos.</p>")
                   + (f"<h3>Últimas alertas de revisión del modelo</h3><ul class='mut'>{filas_a}</ul>" if filas_a else "")
                   + "</div>")
@@ -281,7 +291,7 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
 
     sim = json.dumps(simulador(df, estado, cfg))
     return PLANTILLA.format(
-        fecha=f"{hoy:%d/%m/%Y}", dato=f"{ind.fecha_dato:%d/%m/%Y}",
+        fecha=f"{hoy:%d/%m/%Y}", dato=f"{ind.fecha_dato:%d/%m/%Y}", hc=hc_html,
         h_precio=f"USD {fm(precio)}", h_mvrv=fm(ind.mvrv, 2), h_btc=f"{fm(btc, 4)} BTC", tiles=tiles, mercado=mercado,
         g_precio=g_precio, g_mvrv=g_mvrv, ley=ley or "<span class='mut'>Los puntos son tus operaciones.</span>",
         g_tenencia=g_tenencia or "<div class='card'><h2>Tus BTC en el tiempo</h2><p class='mut'>Aparece cuando haya pasos registrados.</p></div>",
@@ -300,6 +310,10 @@ body{{margin:0;background:var(--bg);color:var(--t);font:15px/1.45 -apple-system,
 header{{background:#111827;color:#fff}}header .in{{padding-top:clamp(18px,2.6vw,32px);padding-bottom:clamp(18px,2.6vw,32px);display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}}
 header small{{color:var(--acc);font-weight:700;letter-spacing:1px;width:100%;font-size:clamp(13px,1.1vw,15px)}}.logo{{width:clamp(40px,4vw,56px);height:clamp(40px,4vw,56px);flex:none}}
 header h1{{margin:0;font-size:clamp(26px,3.2vw,40px);font-weight:700;letter-spacing:-.5px}}header p{{margin:0;color:#aab;font-size:clamp(13px,1.1vw,16px)}}.htx{{display:flex;flex-direction:column;gap:2px}}
+html{{scroll-behavior:smooth}}.hc{{margin-left:auto;display:grid;grid-template-columns:auto auto;column-gap:8px;align-items:center;text-decoration:none;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:10px;padding:8px 12px}}
+.hc:hover{{background:rgba(255,255,255,.15)}}.hc span{{grid-row:span 2;font-size:18px}}.hc b{{font-size:14px}}.hc small{{color:#aab;font-size:12px}}
+.hc.mal{{border-color:#f87171;background:rgba(248,113,113,.15)}}#salud{{scroll-margin-top:12px}}#salud:target{{outline:2px solid var(--acc)}}
+@media(max-width:520px){{.hc{{margin-left:0;width:100%;box-sizing:border-box}}}}
 nav{{display:flex;gap:6px;padding-top:10px}}
 nav button{{flex:0 1 220px;border:0;padding:10px 14px;border-radius:10px 10px 0 0;background:#e5e7eb;font:600 15px inherit;color:var(--t2);cursor:pointer}}
 nav button.on{{background:var(--s);color:var(--t)}}
@@ -350,7 +364,7 @@ footer{{text-align:center;color:var(--t2);font-size:12px;margin:14px 0 24px}}
 </style></head><body>
 <header><div class="in"><small>ESTRATEGIA BTC POR ZONAS</small>
 <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#f7931a"/><text x="32" y="46" font-size="40" font-weight="700" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif">₿</text></svg>
-<div class="htx"><h1>Panel al {fecha}</h1><p>Datos de mercado al {dato}</p></div></div></header>
+<div class="htx"><h1>Panel al {fecha}</h1><p>Datos de mercado al {dato}</p></div>{hc}</div></header>
 <div class="in"><nav><button class="on" data-t="r">Resumen</button><button data-t="s">Simulador</button></nav></div>
 <main>
 <section class="tab on" id="t-r"><div class="in">
