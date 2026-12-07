@@ -612,3 +612,29 @@ def test_venta_creciente_empieza_chica_y_sube_con_cada_venta():
     acc = evaluar_semana(Indicadores(pd.Timestamp("2029-06-01"), 150000, 1.8, 160000, 160000, 0, 1.8, 0, 0, 0, 14,
                                      venta=1.5, recompra=1.0), 150000, c, e)
     assert acc[0].titulo == "Vender 3% de tus BTC" and acc[0].btc == pytest.approx(0.03)
+
+
+def test_config_real_usa_venta_creciente_y_el_simulador_tambien():
+    from estrategia import panel
+    from estrategia.reglas import escala_venta, texto_venta
+    real = yaml.safe_load((RAIZ / "config.yml").read_text("utf-8"))
+    assert escala_venta(real) == {"modo": "creciente", "base": 0.03, "ini": 0.01, "paso": 0.01, "tope": 0.06}
+    assert "1% la primera semana" in texto_venta(real) and "hasta 6% por semana" in texto_venta(real)
+    s = panel.simulador(DF, estado(), real)
+    assert '"modo": "creciente"' in s and "__VENTA" not in s and "vende de forma creciente" in s
+
+
+def test_ventas_crecientes_suben_semana_a_semana_y_respetan_el_nucleo():
+    c = cfg()
+    c["ventas"].update(escala="creciente", escala_inicio=0.01, escala_paso=0.01, escala_tope=0.06)
+    e = estado(btc=1.0, btc_maximo=1.0)
+    ind = Indicadores(pd.Timestamp("2029-06-01"), 150000, 1.8, 160000, 160000, 0, 1.8, 0, 0, 0, 14, venta=1.5, recompra=1.0)
+    pcts = []
+    for _ in range(14):
+        acc = [a for a in evaluar_semana(ind, 150000, c, e) if a.tipo == "venta"]
+        if not acc:
+            break
+        pcts.append(round(acc[0].btc / e["btc"], 3))
+        aplicar(acc, e, 1000)
+    assert pcts[:7] == [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.06]
+    assert e["btc"] >= 0.5 - 1e-9                                                          # nunca debajo del núcleo

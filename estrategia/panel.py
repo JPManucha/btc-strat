@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .reglas import Indicadores, condiciones_compra, condiciones_techo, epoca, halvings
+from .reglas import Indicadores, condiciones_compra, condiciones_techo, epoca, escala_venta, halvings, texto_venta
 from .mensajes import confirmador, fase
 from . import salud
 
@@ -31,7 +31,7 @@ AYUDA = {
     "salud": "Health check: cada corrida registra si respondieron los proveedores (Coin Metrics, CoinGecko, BGeometrics) y los canales (Telegram, mail). Si uno falla más que su tolerancia, te llega un aviso por el otro canal, y otro cuando se recupera.",
     "fase": "En qué etapa del ciclo está la estrategia y qué hace en esta etapa.",
     "ciclo": "Bitcoin repite un ciclo de unos 4 años entre halvings. Históricamente el techo llegó entre 10 y 24 meses después del halving: solo en esa ventana se vende.",
-    "condiciones": "Para vender 3% de los BTC (cada lunes) tienen que cumplirse las cuatro a la vez.",
+    "condiciones": "Para vender (cada lunes) tienen que cumplirse las cuatro a la vez. {venta}.",
     "condiciones_compra": "La compra mensual corre siempre, salvo en la pausa de techo. La recompra con los USDC se hace si tenés USDC y estás en zona de piso (1/3 por mes) o, desde el mes de la red de seguridad, de a 1/6 por mes.",
     "Compra mensual": "El aporte mensual se compra en BTC el día fijado. Desde la primera venta del ciclo hasta la zona de piso se guarda en USDC (pausa de techo).",
     "Zona de piso": "MVRV debajo del umbral de recompra del ciclo: el mercado está cerca de su costo promedio. Ahí se recompra 1/3 de los USDC por mes.",
@@ -114,7 +114,9 @@ def semilla_simulador(df: pd.DataFrame, semanas: int = 210) -> dict:
 def simulador(df: pd.DataFrame, estado: dict, cfg: dict) -> str:
     seed = semilla_simulador(df)
     s = (TPL_SIM.read_text("utf-8").replace("__SEED__", json.dumps(seed, separators=(",", ":")))
-         .replace("__R0__", str(seed["R0"])))
+         .replace("__R0__", str(seed["R0"]))
+         .replace("__VENTA__", json.dumps(escala_venta(cfg)))
+         .replace("__VENTA_TXT__", texto_venta(cfg)))
     s = s.replace('id="b0" type="number" min="0" step="0.001" value="0"',
                   f'id="b0" type="number" min="0" step="0.001" value="{estado["btc"]:.4f}"')
     s = s.replace('id="ap" type="number" min="0" step="100" value="1000"',
@@ -198,7 +200,7 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
                + tarjeta_rr + "</div>"
                f"<p class='fase'>{e(fase(ind, cfg, estado))}{info(AYUDA['fase'])}</p><p>{dist}</p>"
                f"<h3>Ciclo de halving{info(AYUDA['ciclo'])}</h3>{barra}"
-               f"<h3>Condiciones de venta{info(AYUDA['condiciones'])}</h3><ul class='conds'>{filas_c}</ul>"
+               f"<h3>Condiciones de venta{info(AYUDA['condiciones'].format(venta=texto_venta(cfg).capitalize()))}</h3><ul class='conds'>{filas_c}</ul>"
                f"<h3>Condiciones de compra y recompra{info(AYUDA['condiciones_compra'])}</h3><ul class='conds'>{filas_k}</ul></div>")
 
     # ---- gráficos

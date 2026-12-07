@@ -157,6 +157,21 @@ def condiciones_techo(ind: Indicadores, cfg: dict) -> list[Condicion]:
     ]
 
 
+def escala_venta(cfg: dict) -> dict:
+    v = cfg["ventas"]
+    return {"modo": v.get("escala", "fija"), "base": v["porcentaje_semanal"], "ini": v.get("escala_inicio", 0.01),
+            "paso": v.get("escala_paso", 0.01), "tope": v.get("escala_tope", 0.06)}
+
+
+def texto_venta(cfg: dict) -> str:
+    """Cómo se vende, en palabras (panel, simulador y prompt para la IA)."""
+    e = escala_venta(cfg)
+    if e["modo"] == "creciente":
+        return (f"vende de forma creciente: {e['ini']:.0%} la primera semana y {e['paso']:.0%} más por cada venta "
+                f"del ciclo, hasta {e['tope']:.0%} por semana")
+    return f"vende de a {e['base']:.0%} por semana"
+
+
 def porcentaje_venta(ind: Indicadores, cfg: dict, estado: dict | None = None) -> float:
     """Porcentaje semanal a vender según ventas.escala:
     - fija: siempre porcentaje_semanal.

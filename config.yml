@@ -5,7 +5,7 @@ aporte_mensual_usd: 1000      # se invierte completo en BTC cada mes
 dia_de_aporte: 5              # día del mes para la compra (si cae en fin de semana, igual se avisa ese día)
 
 ventas:
-  porcentaje_semanal: 0.03    # 3% de los BTC por semana en zona de techo
+  porcentaje_semanal: 0.03    # % semanal con escala fija (con creciente se usa escala_inicio/paso/tope)
   nucleo: 0.50                # nunca bajar de la mitad del máximo de BTC alcanzado
   meses_desde_halving: [10, 24]
   cerca_del_maximo: 0.75      # precio >= 75% del máximo de 180 días
@@ -17,14 +17,14 @@ ventas:
   #   dias_media_giro 50   → historia +46,8%;  escala por_euforia → simulaciones +4,7 pp pero historia +33,2%
   mvrv_actual_sobre_umbral: 0 # >0: además del máximo de 90 días, el MVRV de hoy tiene que estar sobre ese % del umbral
                               #   (0.9 probado: prácticamente igual, historia +49,9%)
-  escala: fija                # fija (3% siempre) | creciente | temporal | cercania | por_euforia | euforia_fuerte
+  escala: creciente           # fija (3% siempre) | creciente | temporal | cercania | por_euforia | euforia_fuerte
                               # creciente: 1% la primera semana y +1% por cada venta del ciclo, hasta el tope.
                               #   Estrés (dic-2026): historia 2016–26 +58,7% (vs +49,5%), simulaciones +38,9% (vs +33,4%),
                               #   pero cola peor: p10 −7,3% (vs −3,2%). Con tope 4%: historia +53,1%, p10 −4,6%.
                               # temporal +51,1% · cercania +45,2% · euforia_fuerte +43,5% · por_euforia +33,2% (historia 2016–26)
   escala_inicio: 0.01         # solo para escala creciente
   escala_paso: 0.01
-  escala_tope: 0.06
+  escala_tope: 0.06           # elegido dic-2026 (8% rinde casi igual: el núcleo del 50% pone el límite)
 
 revision_modelo:              # alertas cuando un supuesto de la estrategia puede estar fallando (no cambian reglas)
   activa: true
