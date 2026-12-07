@@ -11,6 +11,7 @@ import argparse
 import csv
 import datetime as dt
 import json
+import re
 import os
 import sys
 from pathlib import Path
@@ -263,9 +264,11 @@ def main(argv=None) -> int:
         revision.registrar_pendiente(estado, clave, titulo, texto, pr, hoy)
         asunto, h, t, m, bt = revision.mensaje(clave, estado["revisiones_pendientes"][clave], buzon)
         enviar(asunto, h, t, m, bt)
-    sug = ajustes.sugerir(ind, estado, cfg, precio, hoy)
+    sug = ajustes.sugerir(ind, estado, cfg, precio, hoy, df=df)
     if sug:
-        enviar(*ajustes.mensaje(sug[1], sug[2], buzon))
+        plano = re.sub(r"<[^>]+>", "", sug[1])
+        pr = revision.prompt_claude("Sugerencia: activar el tope de la red de seguridad", plano, ind, estado, cfg, precio, hoy)
+        enviar(*ajustes.mensaje(sug[1], sug[2], buzon, pr))
     cada = cfg.get("revision_modelo", {}).get("recordar_cada_dias", 3)
     for clave in revision.para_recordar(estado, hoy, cada):
         asunto, h, t, m, bt = revision.mensaje(clave, estado["revisiones_pendientes"][clave], buzon, recordatorio=True)

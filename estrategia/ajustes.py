@@ -12,6 +12,7 @@ import re
 from urllib.parse import quote
 
 from .reglas import Indicadores, fm, precio_referencia
+from .revision import senales
 
 TOPE = "recompra.red_con_tope"
 
@@ -52,7 +53,7 @@ def cambiar_tope(estado: dict, activar: bool | None, cfg: dict, hoy: dt.date | N
     return "Listo: el tope de la red de seguridad queda <b>apagado</b>. Para activarlo: /tope si"
 
 
-def favorable(ind: Indicadores, estado: dict, cfg: dict, precio: float) -> str | None:
+def favorable(ind: Indicadores, estado: dict, cfg: dict, precio: float, df=None) -> str | None:
     """Explicación si hoy conviene prender el tope; None si no."""
     r = cfg["recompra"]
     if tope_activo(cfg):
@@ -68,15 +69,16 @@ def favorable(ind: Indicadores, estado: dict, cfg: dict, precio: float) -> str |
             "Con el tope, la red espera a que el precio baje de tu precio de venta; si en cambio lo supera en "
             f"{r.get('proteccion_sobre_referencia', 1.5) - 1:.0%}, recompra igual para no quedar afuera. "
             "Es el escenario de \"ciclo largo\" de las pruebas de estrés, donde el tope ayuda; si el ciclo termina siendo un "
-            "superciclo (nunca vuelve a bajar), el tope empeora el resultado.")
+            "superciclo (nunca vuelve a bajar), el tope empeora el resultado."
+            + ("\n\n" + senales(df, html_=True) if df is not None else ""))
 
 
-def sugerir(ind: Indicadores, estado: dict, cfg: dict, precio: float, hoy: dt.date, cada_dias: int = 7) -> tuple | None:
+def sugerir(ind: Indicadores, estado: dict, cfg: dict, precio: float, hoy: dt.date, cada_dias: int = 7, df=None) -> tuple | None:
     """La sugerencia a mandar hoy (nueva o recordatorio) o None. Una por ciclo; se recuerda hasta que respondas."""
     clave = f"tope-{estado.get('epoca_actual', '')}"
     sug = estado.setdefault("sugerencias", {})
     s = sug.get(clave)
-    texto = favorable(ind, estado, cfg, precio)
+    texto = favorable(ind, estado, cfg, precio, df)
     if s and s.get("respondida"):
         return None
     if not texto:
@@ -92,13 +94,15 @@ def sugerir(ind: Indicadores, estado: dict, cfg: dict, precio: float, hoy: dt.da
     return None
 
 
-def mensaje(texto: str, recordatorio: bool, buzon: str | None) -> tuple:
+def mensaje(texto: str, recordatorio: bool, buzon: str | None, prompt: str | None = None) -> tuple:
     """(asunto, html_telegram, texto, html_mail, botones)."""
     asunto = ("🔔 Recordatorio — " if recordatorio else "🛡️ BTC: ") + "¿activar el tope de la red de seguridad?"
     plano = re.sub(r"<[^>]+>", "", texto)
-    html_tg = (f"🛡️ <b>{'Recordatorio: ' if recordatorio else ''}¿Activar el tope de la red de seguridad?</b>\n{texto}\n\n"
+    pr_tg = f"\n\n<b>Para revisarlo con la IA, pegá esto:</b>\n<pre>{html.escape(prompt)}</pre>" if prompt else ""
+    html_tg = (f"🛡️ <b>{'Recordatorio: ' if recordatorio else ''}¿Activar el tope de la red de seguridad?</b>\n{texto}{pr_tg}\n\n"
                "Tocá un botón o mandá /tope si · /tope no. Te lo recuerdo cada semana mientras siga conviniendo.")
-    txt = f"¿Activar el tope de la red de seguridad?\n{plano}\n\nRespondé /tope si o /tope no."
+    txt = (f"¿Activar el tope de la red de seguridad?\n{plano}"
+           + (f"\n\nPara revisarlo con la IA, pegá esto:\n{prompt}" if prompt else "") + "\n\nRespondé /tope si o /tope no.")
     botones = [[{"text": "✅ Activar tope", "callback_data": "tope:si"}, {"text": "✖️ Dejar como está", "callback_data": "tope:no"}]]
     bm = ""
     if buzon:
@@ -109,7 +113,10 @@ def mensaje(texto: str, recordatorio: bool, buzon: str | None) -> tuple:
         bm = "<p>" + b("[BTC] TOPE SI", "✅ Activar tope", "#00b894") + b("[BTC] TOPE NO", "✖️ Dejar como está", "#6b7280") + "</p>"
     html_mail = ("<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:16px'>"
                  f"<h2 style='margin:0 0 8px'>🛡️ ¿Activar el tope de la red de seguridad?</h2>"
-                 f"<p style='font-size:15px;line-height:1.5'>{texto.replace(chr(10), '<br>')}</p>{bm}"
+                 f"<p style='font-size:15px;line-height:1.5'>{texto.replace(chr(10), '<br>')}</p>"
+                 + (f"<p><b>Para revisarlo con la IA, pegá esto:</b></p><pre style='white-space:pre-wrap;background:#f3f4f6;"
+                    f"padding:12px;border-radius:8px;font-size:13px'>{html.escape(prompt)}</pre>" if prompt else "")
+                 + f"{bm}"
                  "<p style='color:#888;font-size:12px'>El cambio se guarda en la app (no en config.yml) y lo podés deshacer "
                  "con /tope no o respondiendo [BTC] TOPE NO.</p></div>")
     return asunto, html_tg, txt, html_mail, botones
