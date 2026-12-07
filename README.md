@@ -48,6 +48,8 @@ No cambian reglas: avisan una vez por situación y ciclo cuando un supuesto pued
 - **Nuevo ciclo**: cambió la época de halving (revisar fechas y umbrales).
 - **Salto raro en los datos**: posible error del proveedor.
 
+**Recordatorio:** cada alerta queda pendiente y te la vuelvo a mandar cada 3 días (`recordar_cada_dias`), siempre con el texto completo para pegar en la IA, hasta que la marques como revisada con el botón *✅ Ya lo revisé* de Telegram, el botón del mail (manda `[BTC] REVISADO <clave>`) o `/revisado <clave>`. `/pendientes` las lista y el panel las muestra como *⏳ sin revisar*.
+
 Se ajustan en `revision_modelo` de `config.yml`.
 
 ## Simulaciones de estrés
@@ -145,6 +147,7 @@ Se leen en la próxima revisión (cada hora, no es instantáneo).
 | `/pendientes` | Lo que falta confirmar, con su id |
 | `/hecho V250310` | Confirmar tal cual se recomendó |
 | `/hecho V250310 1450 0.018` | Confirmar con otro monto (USD, BTC) |
+| `/revisado superciclo-2024` | marcar una alerta del modelo como revisada (deja de recordarla) |
 | `/no V250310` | No lo hiciste: deja de recordarlo |
 | `/compra 0.01 1000` | Registrar una compra (BTC, USD) |
 | `/venta 0.002 200` | Registrar una venta |

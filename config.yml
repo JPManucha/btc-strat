@@ -15,6 +15,7 @@ ventas:
 
 revision_modelo:              # alertas cuando un supuesto de la estrategia puede estar fallando (no cambian reglas)
   activa: true
+  recordar_cada_dias: 3        # te la recuerdo (con el texto para la IA) hasta que mandes /revisado
   superciclo_sobre_referencia: 1.3   # 4 semanas con el precio 30% arriba de tu precio de venta, pasada la ventana
   meses_sin_piso: 40          # mes del ciclo en que preocupa no haber visto el piso
   techo_sobre_umbral: 1.5     # MVRV 50% arriba del umbral de venta: ciclo más fuerte que lo extrapolado

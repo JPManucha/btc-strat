@@ -412,3 +412,107 @@ def test_escenarios_de_estres_bien_formados():
         xs = [x for x, _ in pts]
         assert xs[0] == 0 and xs[-1] == 96 and all(y > 0 for _, y in pts), n
     assert montecarlo(5) == montecarlo(5)                                        # reproducible
+
+
+# ------------------------------------------------------------------ recordatorio de revisiones del modelo
+def _alerta_pendiente(e, hoy=dt.date(2026, 12, 1)):
+    from estrategia import revision
+    revision.registrar_pendiente(e, "superciclo-2024", "Posible superciclo", "El precio sigue arriba.",
+                                 "Tengo una estrategia de BTC... Sé crítico: ¿siguen siendo válidos los supuestos?", hoy)
+
+
+def test_revision_se_recuerda_cada_3_dias_con_el_texto_para_la_ia():
+    from estrategia import revision
+    e = estado()
+    _alerta_pendiente(e)
+    assert revision.para_recordar(e, dt.date(2026, 12, 2), 3) == []              # todavía no
+    assert revision.para_recordar(e, dt.date(2026, 12, 4), 3) == ["superciclo-2024"]
+    assert revision.para_recordar(e, dt.date(2026, 12, 5), 3) == []              # el próximo, 3 días después
+    assert revision.para_recordar(e, dt.date(2026, 12, 7), 3) == ["superciclo-2024"]
+    r = e["revisiones_pendientes"]["superciclo-2024"]
+    assert r["recordatorios"] == 2
+    asunto, h, t, m, bt = revision.mensaje("superciclo-2024", r, "yo@gmail.com", recordatorio=True)
+    assert "Recordatorio" in asunto and "desde hace 6 días" in h
+    for cuerpo in (h, t, m):                                                     # el texto para la IA va en todos los canales
+        assert "Sé crítico" in cuerpo and "superciclo-2024" in cuerpo
+    assert bt == [[{"text": "✅ Ya lo revisé", "callback_data": "rev:superciclo-2024"}]]
+    assert "subject=%5BBTC%5D%20REVISADO%20superciclo-2024" in m                 # botón del mail
+
+
+def test_revisado_deja_de_recordar():
+    from estrategia import revision
+    e = estado()
+    _alerta_pendiente(e)
+    assert "/revisado superciclo-2024" in comandos.procesar("/pendientes", e)
+    assert "No encuentro" in comandos.procesar("/revisado otra-cosa", e)
+    assert "quedó revisada" in comandos.procesar("/revisado superciclo-2024", e)
+    assert e["revisiones_pendientes"] == {}
+    assert revision.para_recordar(e, dt.date(2027, 1, 1), 3) == []
+    assert comandos.procesar("/pendientes", e) == "No tenés nada pendiente de confirmar."
+
+
+def test_revisado_sin_clave_y_todas():
+    from estrategia import revision
+    e = estado()
+    _alerta_pendiente(e)
+    assert "quedó revisada" in comandos.procesar("/revisado", e)                 # una sola: no hace falta la clave
+    _alerta_pendiente(e)
+    revision.registrar_pendiente(e, "sin_piso-2024", "El piso del ciclo no llega", "x", "prompt", dt.date(2026, 12, 1))
+    assert "indicá cuál" in comandos.procesar("/revisado", e) and len(e["revisiones_pendientes"]) == 2
+    assert "marqué 2" in comandos.procesar("/revisado todas", e)
+    assert e["revisiones_pendientes"] == {}
+
+
+def test_alerta_nueva_queda_pendiente_y_no_se_duplica():
+    from estrategia import revision
+    from estrategia.reglas import Accion
+    c = cfg()
+    e = estado(btc=1.0, btc_maximo=1.0, epoca_actual="2020", ultima_epoca_revisada="2020")
+    aplicar([Accion("venta", "v", usd=2000, btc=0.1)], e, 1000)
+    d = DF[DF.index < "2023-12-05"]
+    ind = indicadores(d, pd.Timestamp("2023-12-05"), c, e)
+    al = revision.evaluar(d, ind, e, c, dt.date(2023, 12, 5), 41000)
+    for clave, titulo, texto in al:
+        revision.registrar_pendiente(e, clave, titulo, texto,
+                                     revision.prompt_claude(titulo, texto, ind, e, c, 41000, dt.date(2023, 12, 5)),
+                                     dt.date(2023, 12, 5))
+    assert any(k.startswith("superciclo") for k in e["revisiones_pendientes"])
+    assert all("Sé crítico" in r["prompt"] for r in e["revisiones_pendientes"].values())
+    assert not revision.evaluar(d, ind, e, c, dt.date(2023, 12, 6), 41000)      # no se vuelve a crear
+
+
+def test_boton_y_mail_de_revisado(monkeypatch):
+    from estrategia import notificar, revision
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"result": [{"update_id": 7, "callback_query": {"data": "rev:superciclo-2024",
+                                                                   "message": {"chat": {"id": 123}}}},
+                               {"update_id": 8, "callback_query": {"data": "ok:V250310", "message": {"chat": {"id": 123}}}}]}
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "123")
+    monkeypatch.setattr(notificar.requests, "get", lambda *a, **k: R())
+    textos, ultimo = notificar.leer_comandos(0)
+    assert textos == ["/revisado superciclo-2024", "/hecho V250310"] and ultimo == 8
+    assert revision.interpretar_mail("[BTC] REVISADO superciclo-2024\nYa lo revisé.") == "superciclo-2024"
+    assert revision.interpretar_mail("Re: [BTC] HECHO V250310") is None
+
+
+@pytest.mark.integracion
+def test_cli_recuerda_la_revision_con_el_texto_para_la_ia(tmp_path, capsys):
+    """La app completa reenvía la revisión pendiente (con el texto para la IA) cuando corresponde."""
+    from estrategia.main import main
+    e = estado(btc=0.62, btc_maximo=0.62, ultimo_mensual="2025-03")
+    _alerta_pendiente(e, dt.date(2025, 3, 5))
+    est = tmp_path / "estado.json"
+    est.write_text(json.dumps(e), "utf-8")
+    args = ["--csv", str(RAIZ / "tests" / "btc_2015_2026.csv"), "--no-enviar", "--estado", str(est),
+            "--config", str(RAIZ / "tests" / "config_prueba.yml"), "--panel", str(tmp_path / "p.html")]
+    assert main(args + ["--fecha", "2025-03-10"]) == 0
+    salida = capsys.readouterr().out
+    assert "Recordatorio — revisión del modelo: Posible superciclo" in salida
+    assert "Sé crítico" in salida and "/revisado superciclo-2024" in salida
+    assert "sin revisar" in (tmp_path / "p.html").read_text("utf-8")
+    assert main(args + ["--fecha", "2025-03-07"]) == 0                          # a los 2 días todavía no
+    assert "Recordatorio — revisión del modelo" not in capsys.readouterr().out

@@ -166,6 +166,10 @@ def main(argv=None) -> int:
             vistos = estado.setdefault("mails_procesados", [])
             for mid, texto in notificar.leer_confirmaciones_mail(vistos):
                 vistos.append(mid)
+                rev = revision.interpretar_mail(texto)
+                if rev:
+                    respuestas.append(revision.marcar_revisada(estado, rev))
+                    continue
                 r = pendientes.interpretar(texto)
                 if r:
                     verbo, pid, u, b = r
@@ -247,16 +251,17 @@ def main(argv=None) -> int:
             print("AVISO: no hay Telegram ni mail configurados; el mensaje no se mandó. "
                   "Revisá los secrets TELEGRAM_* y SMTP_*/EMAIL_TO.", file=sys.stderr)
         filas += [[hoy.isoformat(), x.tipo, x.titulo, round(x.usd, 2), round(x.btc, 8), round(precio), round(ind.mvrv, 3), x.motivo] for x in acciones]
+    # alertas de revisión del modelo: se mandan con el texto para la IA y se recuerdan hasta /revisado
+    buzon = os.getenv("SMTP_USER")
     for clave, titulo, texto in alertas_modelo:
         pr = revision.prompt_claude(titulo, texto, ind, estado, cfg, precio, hoy)
-        enviar(f"🧭 BTC: revisión del modelo — {titulo}",
-               f"🧭 <b>Revisión del modelo: {titulo}</b>\n{texto}\n\n<b>Para revisarlo con Claude, pegá esto:</b>\n<pre>{html_escape(pr)}</pre>",
-               f"Revisión del modelo: {titulo}\n{texto}\n\nPara revisarlo con Claude, pegá esto:\n{pr}",
-               f"<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:16px'>"
-               f"<h2 style='margin:0 0 8px'>🧭 Revisión del modelo</h2><h3 style='margin:0 0 8px'>{html_escape(titulo)}</h3>"
-               f"<p style='font-size:15px;line-height:1.5'>{html_escape(texto)}</p><p><b>Para revisarlo con Claude, pegá esto:</b></p>"
-               f"<pre style='white-space:pre-wrap;background:#f3f4f6;padding:12px;border-radius:8px;font-size:13px'>{html_escape(pr)}</pre>"
-               "<p style='color:#888;font-size:12px'>Esta alerta no cambia ninguna regla: avisa que un supuesto puede estar fallando.</p></div>")
+        revision.registrar_pendiente(estado, clave, titulo, texto, pr, hoy)
+        asunto, h, t, m, bt = revision.mensaje(clave, estado["revisiones_pendientes"][clave], buzon)
+        enviar(asunto, h, t, m, bt)
+    cada = cfg.get("revision_modelo", {}).get("recordar_cada_dias", 3)
+    for clave in revision.para_recordar(estado, hoy, cada):
+        asunto, h, t, m, bt = revision.mensaje(clave, estado["revisiones_pendientes"][clave], buzon, recordatorio=True)
+        enviar(asunto, h, t, m, bt)
     for r in respuestas:
         if r == "__ESTADO__":
             r = mensajes.contexto(ind, precio, estado, cfg)

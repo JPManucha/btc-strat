@@ -111,3 +111,91 @@ def prompt_claude(titulo: str, texto: str, ind: Indicadores, estado: dict, cfg: 
         "Sé crítico: ¿siguen siendo válidos los supuestos de la estrategia en esta situación? ¿Qué riesgos ves, qué "
         "ajustarías y cómo lo probarías con datos antes de cambiar algo?"
     )
+
+
+# ---- recordatorio hasta que la marques como revisada -------------------------------------------------------
+
+def registrar_pendiente(estado: dict, clave: str, titulo: str, texto: str, prompt: str, hoy: dt.date) -> None:
+    """Guarda la alerta (con el texto para la IA) para recordarla hasta que respondas /revisado."""
+    estado.setdefault("revisiones_pendientes", {})[clave] = {
+        "titulo": titulo, "texto": texto, "prompt": prompt,
+        "desde": hoy.isoformat(), "ultimo_aviso": hoy.isoformat(), "recordatorios": 0}
+
+
+def para_recordar(estado: dict, hoy: dt.date, cada_dias: int = 3) -> list[str]:
+    """Claves de las revisiones sin marcar cuyo último aviso fue hace `cada_dias` o más. Actualiza la fecha de aviso."""
+    salida = []
+    for clave, r in estado.get("revisiones_pendientes", {}).items():
+        if (hoy - dt.date.fromisoformat(r["ultimo_aviso"])).days >= cada_dias:
+            r["ultimo_aviso"] = hoy.isoformat()
+            r["recordatorios"] = r.get("recordatorios", 0) + 1
+            salida.append(clave)
+    return salida
+
+
+def marcar_revisada(estado: dict, clave: str | None = None) -> str:
+    """Deja de recordar una revisión (o todas si no se indica cuál)."""
+    pend = estado.get("revisiones_pendientes", {})
+    if not pend:
+        return "No tenés revisiones del modelo pendientes."
+    if clave is None:
+        if len(pend) > 1:
+            return ("Tenés varias revisiones pendientes; indicá cuál:\n"
+                    + "\n".join(f"<code>/revisado {k}</code> — {html_esc(v['titulo'])}" for k, v in pend.items())
+                    + "\n<code>/revisado todas</code> — marcar todas")
+        clave = next(iter(pend))
+    if clave.lower() == "todas":
+        n = len(pend)
+        pend.clear()
+        return f"Listo: marqué {n} revisiones como hechas. No te las vuelvo a recordar."
+    if clave not in pend:
+        return f"No encuentro la revisión <code>{html_esc(clave)}</code>. Mirá /pendientes."
+    titulo = pend.pop(clave)["titulo"]
+    return f"Listo: «{html_esc(titulo)}» quedó revisada. No te la vuelvo a recordar."
+
+
+def interpretar_mail(texto: str) -> str | None:
+    """'[BTC] REVISADO <clave>' en el asunto → clave."""
+    import re
+    m = re.search(r"\[BTC\]\s*REVISADO\s+(\S+)", texto, re.I)
+    return m.group(1) if m else None
+
+
+def html_esc(s: str) -> str:
+    import html
+    return html.escape(str(s), quote=False)
+
+
+def mensaje(clave: str, r: dict, buzon: str | None = None, recordatorio: bool = False) -> tuple:
+    """(asunto, html_telegram, texto, html_mail, botones) para la alerta o su recordatorio."""
+    titulo, texto, pr = r["titulo"], r["texto"], r["prompt"]
+    if recordatorio:
+        dias = (dt.date.fromisoformat(r["ultimo_aviso"]) - dt.date.fromisoformat(r["desde"])).days
+        asunto = f"🔔 Recordatorio — revisión del modelo: {titulo}"
+        cab = f"🔔 <b>Recordatorio: revisión del modelo pendiente</b> (desde hace {dias} días)\n<b>{html_esc(titulo)}</b>"
+        cab_t = f"Recordatorio: revisión del modelo pendiente (desde hace {dias} días)\n{titulo}"
+    else:
+        asunto = f"🧭 BTC: revisión del modelo — {titulo}"
+        cab = f"🧭 <b>Revisión del modelo: {html_esc(titulo)}</b>"
+        cab_t = f"Revisión del modelo: {titulo}"
+    pie = (f"Cuando lo revises, tocá el botón o mandá <code>/revisado {clave}</code>. "
+           "Hasta entonces te lo recuerdo.")
+    html_tg = (f"{cab}\n{html_esc(texto)}\n\n<b>Para revisarlo con la IA, pegá esto:</b>\n<pre>{html_esc(pr)}</pre>\n\n{pie}")
+    txt = (f"{cab_t}\n{texto}\n\nPara revisarlo con la IA, pegá esto:\n{pr}\n\n"
+           f"Cuando lo revises, mandá /revisado {clave}. Hasta entonces te lo recuerdo.")
+    boton_mail = ""
+    if buzon:
+        from urllib.parse import quote
+        url = f"mailto:{buzon}?subject={quote(f'[BTC] REVISADO {clave}')}&body={quote('Ya lo revisé.')}"
+        boton_mail = (f"<p><a href='{url}' style='display:inline-block;background:#00b894;color:#fff;padding:10px 16px;"
+                      "border-radius:8px;text-decoration:none;font-weight:bold'>✅ Ya lo revisé</a></p>")
+    html_mail = (
+        "<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:16px'>"
+        f"<h2 style='margin:0 0 8px'>{'🔔 Recordatorio: revisión pendiente' if recordatorio else '🧭 Revisión del modelo'}</h2>"
+        f"<h3 style='margin:0 0 8px'>{html_esc(titulo)}</h3>"
+        f"<p style='font-size:15px;line-height:1.5'>{html_esc(texto)}</p><p><b>Para revisarlo con la IA, pegá esto:</b></p>"
+        f"<pre style='white-space:pre-wrap;background:#f3f4f6;padding:12px;border-radius:8px;font-size:13px'>{html_esc(pr)}</pre>"
+        f"{boton_mail}<p style='color:#888;font-size:12px'>Te lo recuerdo hasta que lo marques como revisado. "
+        "Esta alerta no cambia ninguna regla: avisa que un supuesto puede estar fallando.</p></div>")
+    botones = [[{"text": "✅ Ya lo revisé", "callback_data": f"rev:{clave}"[:64]}]]
+    return asunto, html_tg, txt, html_mail, botones

@@ -249,8 +249,12 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
         f"<td class='mut'>{e(h['origen'])}</td><td class='n'>{fm(h['btc_total'], 6)}</td></tr>"
         for h in reversed(hist[-200:]))
     filas_s = "".join(f"<tr><td>{'🟢' if ok else '🔴'} {e(n)}</td><td class='mut'>{e(det)}</td></tr>" for n, ok, det in salud.resumen(estado))
-    alertas = sorted(estado.get("alertas_modelo", {}).items(), key=lambda x: x[1], reverse=True)[:5]
-    filas_a = "".join(f"<li>{e(f)} · {e(k.split('-')[0].replace('_', ' '))}</li>" for k, f in alertas)
+    revs = estado.get("revisiones_pendientes", {})
+    todas = {**estado.get("alertas_modelo", {}), **{k: r["desde"] for k, r in revs.items()}}
+    alertas = sorted(todas.items(), key=lambda x: (x[0] in revs, x[1]), reverse=True)[:max(5, len(revs))]
+    filas_a = "".join(f"<li>{e(f)} · {e(revs[k]['titulo'] if k in revs else k.split('-')[0].replace('_', ' '))}"
+                      + (f" · <b>⏳ sin revisar</b> (<code>/revisado {e(k)}</code>)" if k in revs else " · ✅")
+                      + "</li>" for k, f in alertas)
     salud_html = (f"<div class='card'><h2>Estado de los datos{info(AYUDA['salud'])}</h2>"
                   + (f"<div class='scroll'><table>{filas_s}</table></div>" if filas_s else "<p class='mut'>Todavía sin chequeos.</p>")
                   + (f"<h3>Últimas alertas de revisión del modelo</h3><ul class='mut'>{filas_a}</ul>" if filas_a else "")
