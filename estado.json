@@ -46,13 +46,13 @@
   ],
   "salud": {
     "telegram": {
-      "ultimo_chequeo": "2026-12-07T17:02+00:00",
-      "ultimo_ok": "2026-12-07T17:02+00:00",
+      "ultimo_chequeo": "2026-12-07T17:43+00:00",
+      "ultimo_ok": "2026-12-07T17:43+00:00",
       "detalle": ""
     },
     "imap": {
-      "ultimo_chequeo": "2026-12-07T17:02+00:00",
-      "ultimo_ok": "2026-12-07T17:02+00:00",
+      "ultimo_chequeo": "2026-12-07T17:43+00:00",
+      "ultimo_ok": "2026-12-07T17:43+00:00",
       "detalle": ""
     },
     "bgeometrics": {
@@ -61,18 +61,18 @@
       "detalle": ""
     },
     "coinmetrics": {
-      "ultimo_chequeo": "2026-12-07T17:02+00:00",
-      "ultimo_ok": "2026-12-07T17:02+00:00",
+      "ultimo_chequeo": "2026-12-07T17:43+00:00",
+      "ultimo_ok": "2026-12-07T17:43+00:00",
       "detalle": ""
     },
     "datos_frescos": {
-      "ultimo_chequeo": "2026-12-07T17:02+00:00",
-      "ultimo_ok": "2026-12-07T17:02+00:00",
+      "ultimo_chequeo": "2026-12-07T17:43+00:00",
+      "ultimo_ok": "2026-12-07T17:43+00:00",
       "detalle": ""
     },
     "coingecko": {
-      "ultimo_chequeo": "2026-12-07T17:02+00:00",
-      "ultimo_ok": "2026-12-07T17:02+00:00",
+      "ultimo_chequeo": "2026-12-07T17:43+00:00",
+      "ultimo_ok": "2026-12-07T17:43+00:00",
       "detalle": ""
     }
   },
@@ -82,5 +82,6 @@
     "consultado": "2026-12-07"
   },
   "ultima_epoca_revisada": "2024",
-  "alertas_modelo": {}
+  "alertas_modelo": {},
+  "sugerencias": {}
 }
