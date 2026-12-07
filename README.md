@@ -8,7 +8,7 @@ Corre gratis en **GitHub Actions**: no necesitás dejar ninguna compu prendida.
 | Cuándo | Qué revisa | Qué te manda |
 |---|---|---|
 | Día 5 de cada mes | Aporte mensual | Comprar USD 1.000 de BTC (o guardarlos en USDC durante la pausa de techo) · recompra 1/3 de los USDC si MVRV < umbral · red de seguridad 1/6 desde el mes 33 · pago de adelantos |
-| Cada lunes | Zona de techo | Vender 3% (si se cumplen las 4 condiciones) · aviso "zona de euforia, todavía no vender" · resumen semanal |
+| Cada lunes | Zona de techo | Vender de forma creciente: 1% la primera semana, +1% por cada venta del ciclo, hasta 6% (si se cumplen las 4 condiciones) · aviso "zona de euforia, todavía no vender" · resumen semanal |
 | Todos los días | Préstamo Nexo | LTV estimado, regla de salida si BTC cae −15%, aviso de los 45 días |
 | Opcional | Adelantos en correcciones alcistas | Desactivado por defecto (`opcion_adelantos.activa`) |
 
@@ -52,7 +52,17 @@ No cambian reglas: avisan una vez por situación y ciclo cuando un supuesto pued
 
 Se ajustan en `revision_modelo` de `config.yml`.
 
+## Tope de la red de seguridad (desde Telegram o el mail)
+
+La red de seguridad (desde el mes 33) recompra aunque el piso no llegue. En un ciclo que se atrasa eso puede ser **más caro de lo que vendiste**. El tope evita eso: la red solo recompra por debajo de tu precio de venta, salvo que el precio lo supere en 50% (ahí recompra para no quedar afuera).
+
+Desde el mes 30, si la red estaría por recomprar más caro que tu precio de venta y el tope está apagado, la app te lo sugiere con los números del momento y botones **✅ Activar tope / ✖️ Dejar como está** (Telegram y mail). Te lo recuerda cada semana mientras siga conviniendo y no respondas. También: `/tope si`, `/tope no`, `/tope` (ver cómo está). El cambio se guarda en la app, no en `config.yml`.
+
+Pruebas de estrés con venta creciente: p10 −7,3% → −3,2%, ciclo largo −8,7% → −0,5%; a cambio, en un superciclo −10,7% → −16,0%.
+
 ## Simulaciones de estrés
+
+**Cambio de reglas aceptado (dic-2026): venta creciente con tope 6%.** Contra el 3% fijo: historia 2016–26 +58,7% (antes +49,5%), promedio de simulaciones +38,9% (antes +33,4%), a cambio de una cola peor: p10 −7,3% (antes −3,2%). `estres/base.json` se regeneró con la regla nueva; el PR que la introduce marca el p10 contra la base de main, y es esperado.
 
 `python -m estres` corre la app real sobre **256 caminos** (16 escenarios diseñados para romper las reglas × 11 caminos de volatilidad + 80 ciclos Monte Carlo) de dic-2026 a dic-2034, más la historia real 2016–2026, y compara contra el DCA. El workflow **Simulaciones de estrés** lo corre en cada PR que toca `estrategia/`, `config.yml` o `estres/`, compara contra `estres/base.json` de `main` y **falla** si empeora la media (>1 pp), el percentil 10 (>2 pp), el peor caso (>5 pp), la mediana de algún escenario (>5 pp) o la historia (>1%). El informe queda en el resumen de la corrida. Si el cambio es intencional, actualizá la base con `python -m estres --actualizar-base`.
 
@@ -147,6 +157,7 @@ Se leen en la próxima revisión (cada hora, no es instantáneo).
 | `/pendientes` | Lo que falta confirmar, con su id |
 | `/hecho V250310` | Confirmar tal cual se recomendó |
 | `/hecho V250310 1450 0.018` | Confirmar con otro monto (USD, BTC) |
+| `/tope si` · `/tope no` · `/tope` | prender, apagar o ver el tope de la red de seguridad |
 | `/revisado superciclo-2024` | marcar una alerta del modelo como revisada (deja de recordarla) |
 | `/no V250310` | No lo hiciste: deja de recordarlo |
 | `/compra 0.01 1000` | Registrar una compra (BTC, USD) |
@@ -161,7 +172,7 @@ Se leen en la próxima revisión (cada hora, no es instantáneo).
 ## Configuración (`config.yml`)
 
 - `aporte_mensual_usd`, `dia_de_aporte`: cuánto y cuándo.
-- `ventas` / `recompra`: parámetros de la estrategia (3% semanal, núcleo 50%, ventana 10–24 meses, piso 1,5…).
+- `ventas` / `recompra`: parámetros de la estrategia (venta creciente 1%→6% semanal, núcleo 50%, ventana 10–24 meses, piso 1,5…).
 - `prestamo`: datos del préstamo de Nexo. **Cuando lo devuelvas, poné `activo: false`** (o mandá `/prestamo saldado`).
 - `opcion_adelantos.activa`: `true` para recibir avisos de compra adelantada en correcciones de mercado alcista.
 - `notificaciones`: prender/apagar Telegram, mail y resumen semanal.

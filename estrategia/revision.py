@@ -9,7 +9,7 @@ import datetime as dt
 
 import pandas as pd
 
-from .reglas import Indicadores, epoca, fm, halvings, precio_referencia
+from .reglas import Indicadores, epoca, fm, halvings, precio_referencia, texto_venta
 
 
 def _meses(d: pd.Timestamp, m: float) -> pd.Timestamp:
@@ -62,7 +62,7 @@ def evaluar(df: pd.DataFrame, ind: Indicadores, estado: dict, cfg: dict, hoy: dt
         nuevas.append((f"techo_extremo-{tag}", "Euforia fuera de escala",
                        f"El MVRV llegó a {fm(ind.mvrv_max90, 2)}, más de {f - 1:.0%} sobre el umbral de venta "
                        f"{fm(ind.venta, 2)}. El ciclo es más fuerte que lo extrapolado: conviene revisar si el umbral y "
-                       "el ritmo de venta (3% semanal) siguen teniendo sentido."))
+                       "el ritmo de venta siguen teniendo sentido."))
 
     # 5) cambio de época: nuevo halving
     if estado.get("ultima_epoca_revisada") != tag:
@@ -97,8 +97,8 @@ def prompt_claude(titulo: str, texto: str, ind: Indicadores, estado: dict, cfg: 
     ref = precio_referencia(estado)
     a, b = cfg["ventas"]["meses_desde_halving"]
     return (
-        f"Tengo una estrategia de BTC por zonas: DCA de USD {cfg['aporte_mensual_usd']:.0f}/mes, venta de "
-        f"{cfg['ventas']['porcentaje_semanal']:.0%} semanal en la zona de techo (MVRV máx. 90 días ≥ umbral extrapolado, "
+        f"Tengo una estrategia de BTC por zonas: DCA de USD {cfg['aporte_mensual_usd']:.0f}/mes, en la zona de techo "
+        f"{texto_venta(cfg)} (MVRV máx. 90 días ≥ umbral extrapolado, "
         f"meses {a}–{b} post-halving, precio ≥ 75% del máximo de 6 meses y debajo de su media de 20 días, núcleo "
         f"{cfg['ventas']['nucleo']:.0%}), pausa del aporte desde la primera venta hasta el piso, recompra de 1/3 de los "
         f"USDC por mes con MVRV bajo el umbral de recompra y red de seguridad de 1/6 por mes desde el mes "

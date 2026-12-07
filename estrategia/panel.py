@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .reglas import Indicadores, condiciones_compra, condiciones_techo, epoca, halvings
+from .reglas import Indicadores, condiciones_compra, condiciones_techo, epoca, escala_venta, halvings, texto_venta
 from .mensajes import confirmador, fase
 from . import salud
 
@@ -31,7 +31,7 @@ AYUDA = {
     "salud": "Health check: cada corrida registra si respondieron los proveedores (Coin Metrics, CoinGecko, BGeometrics) y los canales (Telegram, mail). Si uno falla más que su tolerancia, te llega un aviso por el otro canal, y otro cuando se recupera.",
     "fase": "En qué etapa del ciclo está la estrategia y qué hace en esta etapa.",
     "ciclo": "Bitcoin repite un ciclo de unos 4 años entre halvings. Históricamente el techo llegó entre 10 y 24 meses después del halving: solo en esa ventana se vende.",
-    "condiciones": "Para vender 3% de los BTC (cada lunes) tienen que cumplirse las cuatro a la vez.",
+    "condiciones": "Para vender (cada lunes) tienen que cumplirse las cuatro a la vez. {venta}.",
     "condiciones_compra": "La compra mensual corre siempre, salvo en la pausa de techo. La recompra con los USDC se hace si tenés USDC y estás en zona de piso (1/3 por mes) o, desde el mes de la red de seguridad, de a 1/6 por mes.",
     "Compra mensual": "El aporte mensual se compra en BTC el día fijado. Desde la primera venta del ciclo hasta la zona de piso se guarda en USDC (pausa de techo).",
     "Zona de piso": "MVRV debajo del umbral de recompra del ciclo: el mercado está cerca de su costo promedio. Ahí se recompra 1/3 de los USDC por mes.",
@@ -114,7 +114,9 @@ def semilla_simulador(df: pd.DataFrame, semanas: int = 210) -> dict:
 def simulador(df: pd.DataFrame, estado: dict, cfg: dict) -> str:
     seed = semilla_simulador(df)
     s = (TPL_SIM.read_text("utf-8").replace("__SEED__", json.dumps(seed, separators=(",", ":")))
-         .replace("__R0__", str(seed["R0"])))
+         .replace("__R0__", str(seed["R0"]))
+         .replace("__VENTA__", json.dumps(escala_venta(cfg)))
+         .replace("__VENTA_TXT__", texto_venta(cfg)))
     s = s.replace('id="b0" type="number" min="0" step="0.001" value="0"',
                   f'id="b0" type="number" min="0" step="0.001" value="{estado["btc"]:.4f}"')
     s = s.replace('id="ap" type="number" min="0" step="100" value="1000"',
@@ -198,7 +200,7 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
                + tarjeta_rr + "</div>"
                f"<p class='fase'>{e(fase(ind, cfg, estado))}{info(AYUDA['fase'])}</p><p>{dist}</p>"
                f"<h3>Ciclo de halving{info(AYUDA['ciclo'])}</h3>{barra}"
-               f"<h3>Condiciones de venta{info(AYUDA['condiciones'])}</h3><ul class='conds'>{filas_c}</ul>"
+               f"<h3>Condiciones de venta{info(AYUDA['condiciones'].format(venta=texto_venta(cfg).capitalize()))}</h3><ul class='conds'>{filas_c}</ul>"
                f"<h3>Condiciones de compra y recompra{info(AYUDA['condiciones_compra'])}</h3><ul class='conds'>{filas_k}</ul></div>")
 
     # ---- gráficos
@@ -264,7 +266,17 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     filas_a = "".join(f"<li>{e(f)} · {e(revs[k]['titulo'] if k in revs else k.split('-')[0].replace('_', ' '))}"
                       + (f" · <b>⏳ sin revisar</b> (<code>/revisado {e(k)}</code>)" if k in revs else " · ✅")
                       + "</li>" for k, f in alertas)
-    salud_html = (f"<div class='card'><h2>Estado de los datos{info(AYUDA['salud'])}</h2>"
+    rs = salud.resumen(estado)
+    malos = [n for n, ok, _ in rs if not ok]
+    if not rs:
+        hc = ("gris", "⚪", "Datos: sin chequeos aún")
+    elif malos:
+        hc = ("mal", "🔴", f"{len(malos)} fuente{'s' if len(malos) > 1 else ''} con fallas" + (f": {malos[0]}" if len(malos) == 1 else ""))
+    else:
+        hc = ("ok", "🟢", f"Datos OK · {len(rs)}/{len(rs)} fuentes")
+    hc_html = (f"<a class='hc {hc[0]}' href='#salud' title='Ver el estado de cada fuente'>"
+               f"<span>{hc[1]}</span><b>{e(hc[2])}</b><small>ver detalle ↓</small></a>")
+    salud_html = (f"<div class='card' id='salud'><h2>Estado de los datos{info(AYUDA['salud'])}</h2>"
                   + (f"<div class='scroll'><table>{filas_s}</table></div>" if filas_s else "<p class='mut'>Todavía sin chequeos.</p>")
                   + (f"<h3>Últimas alertas de revisión del modelo</h3><ul class='mut'>{filas_a}</ul>" if filas_a else "")
                   + "</div>")
@@ -281,7 +293,7 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
 
     sim = json.dumps(simulador(df, estado, cfg))
     return PLANTILLA.format(
-        fecha=f"{hoy:%d/%m/%Y}", dato=f"{ind.fecha_dato:%d/%m/%Y}",
+        fecha=f"{hoy:%d/%m/%Y}", dato=f"{ind.fecha_dato:%d/%m/%Y}", hc=hc_html,
         h_precio=f"USD {fm(precio)}", h_mvrv=fm(ind.mvrv, 2), h_btc=f"{fm(btc, 4)} BTC", tiles=tiles, mercado=mercado,
         g_precio=g_precio, g_mvrv=g_mvrv, ley=ley or "<span class='mut'>Los puntos son tus operaciones.</span>",
         g_tenencia=g_tenencia or "<div class='card'><h2>Tus BTC en el tiempo</h2><p class='mut'>Aparece cuando haya pasos registrados.</p></div>",
@@ -300,6 +312,10 @@ body{{margin:0;background:var(--bg);color:var(--t);font:15px/1.45 -apple-system,
 header{{background:#111827;color:#fff}}header .in{{padding-top:clamp(18px,2.6vw,32px);padding-bottom:clamp(18px,2.6vw,32px);display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}}
 header small{{color:var(--acc);font-weight:700;letter-spacing:1px;width:100%;font-size:clamp(13px,1.1vw,15px)}}.logo{{width:clamp(40px,4vw,56px);height:clamp(40px,4vw,56px);flex:none}}
 header h1{{margin:0;font-size:clamp(26px,3.2vw,40px);font-weight:700;letter-spacing:-.5px}}header p{{margin:0;color:#aab;font-size:clamp(13px,1.1vw,16px)}}.htx{{display:flex;flex-direction:column;gap:2px}}
+html{{scroll-behavior:smooth}}.hc{{margin-left:auto;display:grid;grid-template-columns:auto auto;column-gap:8px;align-items:center;text-decoration:none;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:10px;padding:8px 12px}}
+.hc:hover{{background:rgba(255,255,255,.15)}}.hc span{{grid-row:span 2;font-size:18px}}.hc b{{font-size:14px}}.hc small{{color:#aab;font-size:12px}}
+.hc.mal{{border-color:#f87171;background:rgba(248,113,113,.15)}}#salud{{scroll-margin-top:12px}}#salud:target{{outline:2px solid var(--acc)}}
+@media(max-width:520px){{.hc{{margin-left:0;width:100%;box-sizing:border-box}}}}
 nav{{display:flex;gap:6px;padding-top:10px}}
 nav button{{flex:0 1 220px;border:0;padding:10px 14px;border-radius:10px 10px 0 0;background:#e5e7eb;font:600 15px inherit;color:var(--t2);cursor:pointer}}
 nav button.on{{background:var(--s);color:var(--t)}}
@@ -350,7 +366,7 @@ footer{{text-align:center;color:var(--t2);font-size:12px;margin:14px 0 24px}}
 </style></head><body>
 <header><div class="in"><small>ESTRATEGIA BTC POR ZONAS</small>
 <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#f7931a"/><text x="32" y="46" font-size="40" font-weight="700" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif">₿</text></svg>
-<div class="htx"><h1>Panel al {fecha}</h1><p>Datos de mercado al {dato}</p></div></div></header>
+<div class="htx"><h1>Panel al {fecha}</h1><p>Datos de mercado al {dato}</p></div>{hc}</div></header>
 <div class="in"><nav><button class="on" data-t="r">Resumen</button><button data-t="s">Simulador</button></nav></div>
 <main>
 <section class="tab on" id="t-r"><div class="in">

@@ -146,8 +146,10 @@ def condiciones_techo(ind: Indicadores, cfg: dict) -> list[Condicion]:
     return [
         Condicion("Ventana del halving", a <= ind.meses_halving <= b,
                   f"{fm(ind.meses_halving, 1)} meses desde el halving (ventana {a}–{b})"),
-        Condicion("Euforia reciente", ind.mvrv_max90 >= ind.venta,
-                  f"MVRV máximo de 90 días {fm(ind.mvrv_max90, 2)} (umbral {fm(ind.venta, 2)})"),
+        Condicion("Euforia reciente", ind.mvrv_max90 >= ind.venta and ind.mvrv >= v.get("mvrv_actual_sobre_umbral", 0) * ind.venta,
+                  f"MVRV máximo de 90 días {fm(ind.mvrv_max90, 2)} (umbral {fm(ind.venta, 2)})"
+                  + (f"; hoy {fm(ind.mvrv, 2)} (mínimo {fm(v['mvrv_actual_sobre_umbral'] * ind.venta, 2)})"
+                     if v.get("mvrv_actual_sobre_umbral") else "")),
         Condicion("Cerca del máximo", ind.precio >= v["cerca_del_maximo"] * ind.max180,
                   f"precio de ayer {fm(ind.precio)} vs {v['cerca_del_maximo']:.0%} del máximo de 6 meses ({fm(ind.max180)})"),
         Condicion("Giro de tendencia", ind.precio < ind.media20,
@@ -155,14 +157,59 @@ def condiciones_techo(ind: Indicadores, cfg: dict) -> list[Condicion]:
     ]
 
 
+def escala_venta(cfg: dict) -> dict:
+    v = cfg["ventas"]
+    return {"modo": v.get("escala", "fija"), "base": v["porcentaje_semanal"], "ini": v.get("escala_inicio", 0.01),
+            "paso": v.get("escala_paso", 0.01), "tope": v.get("escala_tope", 0.06)}
+
+
+def texto_venta(cfg: dict) -> str:
+    """Cómo se vende, en palabras (panel, simulador y prompt para la IA)."""
+    e = escala_venta(cfg)
+    if e["modo"] == "creciente":
+        return (f"vende de forma creciente: {e['ini']:.0%} la primera semana y {e['paso']:.0%} más por cada venta "
+                f"del ciclo, hasta {e['tope']:.0%} por semana")
+    return f"vende de a {e['base']:.0%} por semana"
+
+
+def porcentaje_venta(ind: Indicadores, cfg: dict, estado: dict | None = None) -> float:
+    """Porcentaje semanal a vender según ventas.escala:
+    - fija: siempre porcentaje_semanal.
+    - por_euforia: 1/3 del porcentaje bajo el umbral, completo hasta 25% arriba, doble más arriba.
+    - creciente: empieza en escala_inicio (1%) y suma escala_paso (1%) por cada venta previa del ciclo, hasta escala_tope (6%).
+    - temporal: según el mes del ciclo (los techos fueron cerca del mes 17–18): 1% hasta el mes 14, 3% hasta el 17, 5% después.
+    - cercania: según qué tan cerca del máximo de 6 meses está el precio: 1% debajo del 85%, 3% hasta el 95%, 6% arriba.
+    - euforia_fuerte: según el MVRV sobre el umbral: 2% hasta 10% arriba, 4% hasta 30%, 8% más arriba.
+    """
+    v = cfg["ventas"]
+    base = v["porcentaje_semanal"]
+    modo = v.get("escala", "fija")
+    r = ind.mvrv / ind.venta if ind.venta else 1.0
+    if modo == "por_euforia":
+        return base / 3 if r < 1 else base if r < 1.25 else base * 2
+    if modo == "euforia_fuerte":
+        return 0.02 if r < 1.1 else 0.04 if r < 1.3 else 0.08
+    if modo == "creciente":
+        n = (estado or {}).get("ventas_ciclo_actual", 0)
+        return min(v.get("escala_tope", 0.06), v.get("escala_inicio", 0.01) + v.get("escala_paso", 0.01) * n)
+    if modo == "temporal":
+        m = ind.meses_halving
+        return 0.01 if m < 14 else 0.03 if m < 17 else 0.05
+    if modo == "cercania":
+        c = ind.precio / ind.max180 if ind.max180 else 0
+        return 0.01 if c < 0.85 else 0.03 if c < 0.95 else 0.06
+    return base
+
+
 def evaluar_semana(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict) -> list[Accion]:
     acciones: list[Accion] = []
     cond = condiciones_techo(ind, cfg)
     if all(c.cumple for c in cond):
         piso_nucleo = cfg["ventas"]["nucleo"] * estado["btc_maximo"]
-        btc = min(cfg["ventas"]["porcentaje_semanal"] * estado["btc"], max(0.0, estado["btc"] - piso_nucleo))
+        pct = porcentaje_venta(ind, cfg, estado)
+        btc = min(pct * estado["btc"], max(0.0, estado["btc"] - piso_nucleo))
         if btc > 0:
-            acciones.append(Accion("venta", "Vender 3% de tus BTC", usd=btc * precio_ejec, btc=btc,
+            acciones.append(Accion("venta", f"Vender {pct:.0%} de tus BTC", usd=btc * precio_ejec, btc=btc,
                                    motivo="Zona de techo: euforia reciente, cerca del máximo y la suba se está dando vuelta.",
                                    condiciones=cond, urgente=True))
         elif estado["btc"] <= 0:
@@ -226,6 +273,28 @@ def precio_referencia(estado: dict) -> float | None:
     return estado["usdc"] / ref if ref > 1e-9 and estado["usdc"] > 1 else None
 
 
+def fraccion_recompra(ind: Indicadores, r: dict) -> tuple[float, str, str]:
+    """Qué parte de los USDC recomprar este mes en zona de piso, según recompra.modo:
+    - tercios: 1/3 por mes desde que el MVRV cruza el umbral.
+    - escalonada: más cuanto más profundo: 1/6 cerca del umbral, 1/3 si el MVRV está 10% abajo, 1/2 si está 20% abajo.
+    - giro: 1/3 recién cuando el precio vuelve sobre su media de 20 días (o si el MVRV está 15% bajo el umbral).
+    """
+    modo = r.get("modo", "tercios")
+    base = r["fraccion_mensual"]
+    d = ind.mvrv / ind.recompra if ind.recompra else 1.0
+    if modo == "escalonada":
+        f = 0.5 if d < 0.8 else base if d < 0.9 else base / 2
+        return f, f"Recomprar {'la mitad' if f >= 0.5 else 'un tercio' if f >= base else 'un sexto'} de los USDC", \
+            f" Escalonada: cuanto más abajo del umbral, más se recompra (MVRV al {d:.0%} del umbral)."
+    if modo == "giro":
+        if ind.precio > ind.media20 or d < 0.85:
+            return base, "Recomprar un tercio de los USDC", (" El precio ya giró sobre su media de 20 días." if ind.precio > ind.media20
+                                                             else " El MVRV está muy por debajo del umbral.")
+        return 0.0, "", (f"MVRV {fm(ind.mvrv, 2)} bajo el umbral, pero el precio sigue cayendo (debajo de su media de 20 días "
+                         f"USD {fm(ind.media20)}): se espera el giro para no comprar en plena caída.")
+    return base, "Recomprar un tercio de los USDC", ""
+
+
 def evaluar_mes(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict) -> list[Accion]:
     acciones: list[Accion] = []
     ap = cfg["aporte_mensual_usd"]
@@ -244,9 +313,14 @@ def evaluar_mes(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict) -
     r = cfg["recompra"]
     if estado["usdc"] > 1:
         if ind.mvrv < ind.recompra:
-            usd = estado["usdc"] * r["fraccion_mensual"]
-            acciones.append(Accion("recompra", "Recomprar un tercio de los USDC", usd=usd, btc=usd / precio_ejec, urgente=True,
-                                   motivo=f"Zona de piso: MVRV {fm(ind.mvrv, 2)} debajo del umbral de recompra {fm(ind.recompra, 2)}."))
+            f, titulo, motivo = fraccion_recompra(ind, r)
+            if f > 0:
+                usd = estado["usdc"] * f
+                acciones.append(Accion("recompra", titulo, usd=usd, btc=usd / precio_ejec, urgente=True,
+                                       motivo=f"Zona de piso: MVRV {fm(ind.mvrv, 2)} debajo del umbral de recompra "
+                                              f"{fm(ind.recompra, 2)}." + motivo))
+            else:
+                acciones.append(Accion("aviso", "Zona de piso: se espera el giro para recomprar", motivo=motivo))
         elif ind.meses_halving >= r["red_seguridad_meses"]:
             ref = precio_referencia(estado) if r.get("red_con_tope", True) else None
             k = r.get("proteccion_sobre_referencia", 1.25)
@@ -349,5 +423,8 @@ def condiciones_compra(ind: Indicadores, cfg: dict, estado: dict) -> list[Condic
         Condicion("USDC para recomprar", usdc > 1,
                   f"USD {fm(usdc)} en USDC" if usdc > 1 else "no tenés USDC guardados"),
         Condicion("Red de seguridad", ind.meses_halving >= r["red_seguridad_meses"],
-                  f"{fm(ind.meses_halving, 1)} meses desde el halving (red desde el mes {r['red_seguridad_meses']})"),
+                  f"{fm(ind.meses_halving, 1)} meses desde el halving (red desde el mes {r['red_seguridad_meses']})"
+                  + (f"; con tope: no recompra sobre USD {fm(precio_referencia(estado))}"
+                     if r.get("red_con_tope") and precio_referencia(estado) else
+                     "; con tope activado" if r.get("red_con_tope") else "")),
     ]

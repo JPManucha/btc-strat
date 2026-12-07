@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import yaml
 
-from . import comandos, datos, mensajes, notificar, panel, pendientes, revision, salud
+from . import ajustes, comandos, datos, mensajes, notificar, panel, pendientes, revision, salud
 from .reglas import Accion, aplicar, evaluar_mes, evaluar_prestamo, evaluar_semana, indicadores, halvings, epoca
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -155,7 +155,7 @@ def main(argv=None) -> int:
     if not a.no_enviar and notificar.telegram_activo():
         try:
             textos, estado["telegram_offset"] = notificar.leer_comandos(estado.get("telegram_offset", 0))
-            respuestas = [comandos.procesar(t, estado, aporte) for t in textos]
+            respuestas = [comandos.procesar(t, estado, aporte, cfg) for t in textos]
             salud.registrar(estado, "telegram", True)
         except Exception as ex:  # noqa: BLE001
             print("No pude leer Telegram:", ex, file=sys.stderr)
@@ -166,6 +166,10 @@ def main(argv=None) -> int:
             vistos = estado.setdefault("mails_procesados", [])
             for mid, texto in notificar.leer_confirmaciones_mail(vistos):
                 vistos.append(mid)
+                tp = ajustes.interpretar_mail(texto)
+                if tp is not None:
+                    respuestas.append(ajustes.cambiar_tope(estado, tp, cfg))
+                    continue
                 rev = revision.interpretar_mail(texto)
                 if rev:
                     respuestas.append(revision.marcar_revisada(estado, rev))
@@ -229,6 +233,7 @@ def main(argv=None) -> int:
     precio = vivo or float(df["precio"].iloc[-1])
 
     # 3) revisión
+    cfg = ajustes.aplicar(cfg, estado)        # lo que activaste desde Telegram o el mail pisa a config.yml
     salidas = revisar(hoy, df, precio, estado, cfg, set(a.forzar))
     ind = estado.pop("_ind")
     alertas_modelo = revision.evaluar(df, ind, estado, cfg, hoy, precio)
@@ -258,6 +263,9 @@ def main(argv=None) -> int:
         revision.registrar_pendiente(estado, clave, titulo, texto, pr, hoy)
         asunto, h, t, m, bt = revision.mensaje(clave, estado["revisiones_pendientes"][clave], buzon)
         enviar(asunto, h, t, m, bt)
+    sug = ajustes.sugerir(ind, estado, cfg, precio, hoy)
+    if sug:
+        enviar(*ajustes.mensaje(sug[1], sug[2], buzon))
     cada = cfg.get("revision_modelo", {}).get("recordar_cada_dias", 3)
     for clave in revision.para_recordar(estado, hoy, cada):
         asunto, h, t, m, bt = revision.mensaje(clave, estado["revisiones_pendientes"][clave], buzon, recordatorio=True)

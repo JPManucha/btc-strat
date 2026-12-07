@@ -5,13 +5,26 @@ aporte_mensual_usd: 1000      # se invierte completo en BTC cada mes
 dia_de_aporte: 5              # día del mes para la compra (si cae en fin de semana, igual se avisa ese día)
 
 ventas:
-  porcentaje_semanal: 0.03    # 3% de los BTC por semana en zona de techo
+  porcentaje_semanal: 0.03    # % semanal con escala fija (con creciente se usa escala_inicio/paso/tope)
   nucleo: 0.50                # nunca bajar de la mitad del máximo de BTC alcanzado
   meses_desde_halving: [10, 24]
   cerca_del_maximo: 0.75      # precio >= 75% del máximo de 180 días
   dias_media_giro: 20         # precio debajo de su media de 20 días = giro
   dias_euforia: 90            # el MVRV tocó el umbral en los últimos 90 días
   umbral_minimo: 1.5
+  # Variantes probadas para no vender "temprano" (dic-2026, 256 caminos + historia real). Ninguna mejora la historia:
+  #   cerca_del_maximo 0.9 → precio de venta mediano 153k→174k, pero vende mucho menos: historia 2016–26 +49,5% → +20,4%
+  #   dias_media_giro 50   → historia +46,8%;  escala por_euforia → simulaciones +4,7 pp pero historia +33,2%
+  mvrv_actual_sobre_umbral: 0 # >0: además del máximo de 90 días, el MVRV de hoy tiene que estar sobre ese % del umbral
+                              #   (0.9 probado: prácticamente igual, historia +49,9%)
+  escala: creciente           # fija (3% siempre) | creciente | temporal | cercania | por_euforia | euforia_fuerte
+                              # creciente: 1% la primera semana y +1% por cada venta del ciclo, hasta el tope.
+                              #   Estrés (dic-2026): historia 2016–26 +58,7% (vs +49,5%), simulaciones +38,9% (vs +33,4%),
+                              #   pero cola peor: p10 −7,3% (vs −3,2%). Con tope 4%: historia +53,1%, p10 −4,6%.
+                              # temporal +51,1% · cercania +45,2% · euforia_fuerte +43,5% · por_euforia +33,2% (historia 2016–26)
+  escala_inicio: 0.01         # solo para escala creciente
+  escala_paso: 0.01
+  escala_tope: 0.06           # elegido dic-2026 (8% rinde casi igual: el núcleo del 50% pone el límite)
 
 revision_modelo:              # alertas cuando un supuesto de la estrategia puede estar fallando (no cambian reglas)
   activa: true
@@ -33,9 +46,18 @@ pausa_aporte:
 
 recompra:
   fraccion_mensual: 0.3333    # un tercio de los USDC por mes con MVRV bajo el umbral
+  modo: tercios               # tercios: 1/3 por mes desde que el MVRV cruza el umbral
+                              # escalonada: 1/6 cerca del umbral, 1/3 con MVRV 10% abajo, 1/2 con 20% abajo
+                              #   (estrés: +2,1 pp de promedio y mejor en la historia real 2016–2026: +50,7% vs +49,5%)
+                              # giro: 1/3 recién cuando el precio vuelve sobre su media de 20 días
+                              #   (estrés: +4,7 pp en simulaciones, pero peor en la historia real: +46,7% vs +49,5%)
   red_seguridad_meses: 33     # desde este mes post-halving, recomprar aunque el MVRV no baje
   red_con_tope: false         # true: la red solo recompra por debajo del precio al que salieron los USDC (nunca más caro).
-                              #   Pruebas de estrés: +0,8 pp de promedio, pero en un "superciclo" la pérdida pasa de −9% a −15%.
+                              #   Con venta creciente (dic-2026): p10 −7,3% → −3,2%, ciclo largo −8,7% → −0,5%, techo tardío
+                              #   +37,5% → +49,9%; superciclo −10,7% → −16,0%; historia 58,7% → 58,4%.
+                              #   También se prende/apaga desde Telegram (/tope si|no) o el mail; la app lo sugiere
+                              #   cuando la red estaría por recomprar más caro de lo que vendiste.
+  sugerir_tope_desde_mes: 30  # desde este mes del ciclo avisa si conviene prender el tope
   proteccion_sobre_referencia: 1.5    # con tope: si el precio supera en 50% esa referencia, recompra 1/3 por mes (corta la pérdida)
   fraccion_red: 0.1667        # un sexto por mes
   umbral_minimo: 1.0
