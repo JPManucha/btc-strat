@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Simulador estrategia BTC</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2732%27 fill=%27%23f7931a%27/%3E%3Ctext x=%2732%27 y=%2746%27 font-size=%2740%27 font-weight=%27700%27 text-anchor=%27middle%27 fill=%27white%27 font-family=%27Arial,sans-serif%27%3E%E2%82%BF%3C/text%3E%3C/svg%3E">
 <style>
 /* VOICE: herramienta de trabajo, precisa y tranquila, como el escritorio gráfico de un diario financiero.
    IDEA: una mesa de dibujo de escenarios: trazás el precio y la estrategia responde encima.
@@ -92,7 +93,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .log td,.th td{padding:6px 4px;border-bottom:1px solid var(--line);white-space:nowrap}
 td.n{text-align:right;font-variant-numeric:tabular-nums}
 .tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:500}
-.tb{background:color-mix(in srgb,var(--buy) 18%,transparent);color:#00785f}.ts{background:color-mix(in srgb,var(--sell) 18%,transparent);color:#b4501d}.ta{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.tb{background:color-mix(in srgb,var(--buy) 18%,transparent);color:#00785f}.tn{background:#eef0f3;color:#555}.ts{background:color-mix(in srgb,var(--sell) 18%,transparent);color:#b4501d}.ta{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 .set .f{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:8px;align-items:center;margin:6px 0}
 .set input[type=number]{min-height:44px;font-size:16px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);width:100%}
 .set h3,.log h3{font-size:16px;margin-bottom:6px}
@@ -172,19 +173,23 @@ function simulate(){
  const sma3=roll(AP,3,'mean'),mx13=roll(AM,13,'max'),hi26=roll(AP,26,'max'),hi13=roll(AP,13,'max'),sma29=roll(AP,29,'mean'),wma=roll(AP,200,'mean'),mx52=roll(AM,52,'max');
  const ep=AD.map(epochOf),ph=AD.map((d,i)=>(d-HALV[ep[i]])/864e5/30.44);
  const pk=PEAKS.slice(),tr=TROUGHS.slice(),TH={3:thresholds(pk,tr)};
- let bs=S.b0,bd=S.b0,cash=0,debt=0,peak=bs,mon='',inv=S.b0*P[0],pm=0;const out=[],log=[],sold={},fin={};
+ let bs=S.b0,bd=S.b0,cash=0,debt=0,peak=bs,mon='',inv=S.b0*P[0],pm=0,nT=false,nP=false,nE=false;const out=[],log=[],sold={},fin={};
  for(let j=0;j<=W;j++){const i=h+j,y=i-1,e=ep[y],p=AP[i];
   if(!(e in TH)){const prev=[];for(let k=0;k<=y;k++)if(ep[k]===e-1)prev.push(AM[k]);pk.push(Math.max(...prev));tr.push(Math.min(...prev));TH[e]=thresholds(pk,tr)}
   const[sT,bT]=TH[e];
   if(j>0){cash*=Math.pow(1+S.yl,7/365);debt*=Math.pow(1.1253,7/365);
    const top=mx13[y]>=sT&&ph[y]>=10&&ph[y]<=24&&AP[y]>=.75*hi26[y];
+   const fuera=AM[y]>=sT&&!(ph[y]>=10&&ph[y]<=24);
+   if(fuera&&!nT){log.push({j,t:'n',p,M:AM[y],x:0,why:'MVRV en zona de venta ('+n2(AM[y])+' ≥ '+n2(sT)+') pero fuera de la ventana del halving (meses 10–24, hoy '+Math.round(ph[y])+'): la regla no vende'})}nT=fuera;
+   const euf=mx13[y]>=sT&&ph[y]>=10&&ph[y]<=24&&AP[y]>=.75*hi26[y]&&AP[y]>=sma3[y];
+   if(euf&&!nE){log.push({j,t:'n',p,M:AM[y],x:0,why:'Zona de techo pero el precio sigue subiendo: espera el giro para vender'})}nE=euf;
    if(top&&AP[y]<sma3[y]){const sb=Math.min(.03*bs,Math.max(0,bs-.5*peak));if(sb>1e-12){bs-=sb;cash+=sb*p;sold[e]=true;log.push({j,t:'v',p,M:AM[y],x:sb*p,why:'Zona de techo y giro: vende 3%'})}}
    if(S.opt&&debt<=0&&!top){const bear=(mx52[y]>=sT&&AP[y]<sma29[y])||AM[y]<1.2;if(AP[y]>wma[y]&&!bear&&1-AP[y]/hi13[y]>=S.dp){const x=S.na*S.ap;bs+=x/p;debt=x;log.push({j,t:'a',p,M:AM[y],x,why:'Corrección alcista: adelanta '+S.na+' aportes'})}}}
   const mk=dates[j].getFullYear()+'-'+dates[j].getMonth();
   if(mk!==mon){mon=mk;inv+=S.ap;bd+=S.ap/p;const pay=Math.min(debt,S.ap);debt-=pay;
    if(sold[e]&&!fin[e]&&(AM[y]<bT||ph[y]>=33))fin[e]=true;
    if(S.pau&&sold[e]&&!fin[e]){cash+=S.ap-pay;pm++}else bs+=(S.ap-pay)/p;
-   const g=AM[y]<bT?1/3:(ph[y]>=33?1/6:0);if(g&&cash>0){const x=cash*g;bs+=x/p;cash-=x;log.push({j,t:'c',p,M:AM[y],x,why:AM[y]<bT?'MVRV < '+n2(bT)+': recompra 1/3':'Red de seguridad (33 meses): 1/6'})}}
+   const g=AM[y]<bT?1/3:(ph[y]>=33?1/6:0);const piso=AM[y]<bT&&cash<=1;if(piso&&!nP){log.push({j,t:'n',p,M:AM[y],x:0,why:'Zona de piso (MVRV '+n2(AM[y])+' < '+n2(bT)+') sin USDC guardado: solo compra el aporte, igual que el DCA'})}nP=piso;if(g&&cash>0){const x=cash*g;bs+=x/p;cash-=x;log.push({j,t:'c',p,M:AM[y],x,why:AM[y]<bT?'MVRV < '+n2(bT)+': recompra 1/3':'Red de seguridad (33 meses): 1/6'})}}
   peak=Math.max(peak,bs);out.push({d:dates[j],p,R:p/M[j],M:M[j],bd,be:bs+(cash-debt)/p,bs,cash,inv,vs:bs*p+cash-debt,vd:bd*p,sT,bT})}
  return{out,log,TH,pm}}
 function run(){res=simulate();drawEd();renderOut();save()}
@@ -200,7 +205,7 @@ function drawEd(){if(!res)return;const g=geo(),{W,Hh,L,T,B}=g;if(W<10)return;let
  const rp=o.map((d,i)=>(i?'L':'M')+xw(d).toFixed(1)+' '+g.y(d.R).toFixed(1)).join(''),pp=o.map((d,i)=>(i?'L':'M')+xw(d).toFixed(1)+' '+g.y(d.p).toFixed(1)).join('');
  s+=`<path d="${pp}L${xw(o[o.length-1])} ${Hh-B}L${L} ${Hh-B}Z" fill="${css('--fill')}" opacity=".7"/><path d="${rp}" fill="none" stroke="${css('--mut')}" stroke-width="1.5" stroke-dasharray="5 4"/><path d="${pp}" fill="none" stroke="${css('--ink')}" stroke-width="1.6" stroke-linejoin="round"/>`;
  const mx=Math.max(1,...res.log.map(e=>e.x));
- res.log.forEach(e=>{const d=o[e.j],xx=xw(d),yy=g.y(e.p),r=4+7*Math.sqrt(e.x/mx);s+=e.t==='v'?`<path d="M${xx} ${yy-r-2}L${xx+r} ${yy+r-2}L${xx-r} ${yy+r-2}Z" fill="${css('--sell')}"/>`:`<circle cx="${xx}" cy="${yy}" r="${r}" fill="${css(e.t==='a'?'--ok':'--buy')}" stroke="${css('--card')}" stroke-width="1.5"/>`});
+ res.log.filter(e=>e.t!=='n').forEach(e=>{const d=o[e.j],xx=xw(d),yy=g.y(e.p),r=4+7*Math.sqrt(e.x/mx);s+=e.t==='v'?`<path d="M${xx} ${yy-r-2}L${xx+r} ${yy+r-2}L${xx-r} ${yy+r-2}Z" fill="${css('--sell')}"/>`:`<circle cx="${xx}" cy="${yy}" r="${r}" fill="${css(e.t==='a'?'--ok':'--buy')}" stroke="${css('--card')}" stroke-width="1.5"/>`});
  s+=`<circle cx="${g.x(0)}" cy="${g.y(pts[0])}" r="5" fill="${css('--pink')}"/><text x="${g.x(0)+8}" y="${g.y(pts[0])-8}" font-size="12" fill="${css('--ink')}">hoy ${fk(pts[0])}</text>`;
  ed.innerHTML=s}
 function setPt(px,py){const g=geo(),q=g.inv(px,py);const m=Math.max(1,Math.min(H,q.m)),p=Math.max(Math.exp(YMIN),Math.min(Math.exp(YMAX),q.p));
@@ -225,7 +230,7 @@ function renderOut(){const o=res.out,L=o[o.length-1],dif=L.be-L.bd,pc=L.bd>0?(L.
  $('kpis').innerHTML=kpi('BTC estrategia',fb(L.be),'Incluye '+fmt(L.cash)+' en USDC')+kpi('BTC DCA',fb(L.bd),fmt(L.inv)+' aportados')+kpi('Diferencia en BTC',(dif>=0?'+':'')+fb(dif),pct(pc)+' sobre el DCA')+(o29&&H>=36?kpi('A fin de 2029',fb(o29.be)+' / '+fb(o29.bd),'Estrategia / DCA ('+pct((o29.be/o29.bd-1)*100)+')'):kpi('Valor final',fmt(L.vs),'DCA '+fmt(L.vd)));
  const c=res.log.filter(e=>e.t==='c'),v=res.log.filter(e=>e.t==='v'),a=res.log.filter(e=>e.t==='a'),sum=x=>x.reduce((s,e)=>s+e.x,0);
  $('logsum').textContent=`${v.length} semanas con venta (${fmt(sum(v))}), ${c.length} recompras (${fmt(sum(c))})${a.length?', '+a.length+' adelantos ('+fmt(sum(a))+')':''}. ${res.pm?' '+res.pm+' meses con el aporte guardado en USDC (pausa de techo).':' Cada mes se compra además todo el aporte.'}`;
- $('logb').innerHTML=res.log.length?res.log.map(e=>`<tr><td>${dlabel(o[e.j].d)}</td><td><span class="tag ${e.t==='v'?'ts':e.t==='a'?'ta':'tb'}">${e.t==='v'?'Venta':e.t==='a'?'Adelanto':'Recompra'}</span> <span class="small mut">${e.why}</span></td><td class="n">${fk(e.p)}</td><td class="n">${n2(e.M)}</td><td class="n">${fmt(e.x)}</td></tr>`).join(''):'<tr><td colspan="5" class="mut">Sin ventas ni recompras: es igual a un DCA puro en este escenario.</td></tr>';
+ $('logb').innerHTML=res.log.length?res.log.map(e=>`<tr><td>${dlabel(o[e.j].d)}</td><td><span class="tag ${e.t==='v'?'ts':e.t==='a'?'ta':e.t==='n'?'tn':'tb'}">${e.t==='v'?'Venta':e.t==='a'?'Adelanto':e.t==='n'?'Nota':'Recompra'}</span> <span class="small mut">${e.why}</span></td><td class="n">${fk(e.p)}</td><td class="n">${n2(e.M)}</td><td class="n">${fmt(e.x)}</td></tr>`).join(''):'<tr><td colspan="5" class="mut">Sin ventas ni recompras: es igual a un DCA puro en este escenario.</td></tr>';
  $('thb').innerHTML=Object.keys(res.TH).map(e=>`<tr><td>${HALV[e].getFullYear()}–${HALV[+e+1].getFullYear()}</td><td class="n">${n2(res.TH[e][0])}</td><td class="n">${n2(res.TH[e][1])}</td></tr>`).join('');
  charts3()}
 function charts3(){if(!window.Chart)return;const o=res.out.filter((d,i)=>i%2===0||i===res.out.length-1),lab=o.map(d=>dlabel(d.d));

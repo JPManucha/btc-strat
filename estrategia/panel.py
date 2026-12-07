@@ -17,6 +17,32 @@ from .reglas import Indicadores, condiciones_techo, epoca, halvings
 from .mensajes import fase
 
 TPL_SIM = Path(__file__).with_name("simulador.tpl.html")
+AYUDA = {
+    "Tenés": "BTC que tenés según lo que confirmaste. El núcleo es el 50% del máximo que llegaste a tener: esa parte nunca se vende.",
+    "Valor total": "BTC al precio de hoy + USDC guardados (de ventas o de la pausa de techo) − deuda de adelantos.",
+    "Pusiste": "Suma de todos tus aportes en dólares. El resultado compara el valor total contra lo que pusiste.",
+    "Vs. solo DCA": "Compara tus BTC (contando los USDC como si fueran BTC al precio de hoy) contra lo que tendrías si hubieras comprado todos los meses sin vender nunca.",
+    "BTC": "Precio actual de Bitcoin en dólares (CoinGecko). Las condiciones usan el cierre de ayer (Coin Metrics).",
+    "MVRV": "Precio ÷ precio realizado. El precio realizado (hoy USD {rp}) es el costo promedio al que se movió por última vez cada BTC: el 'costo de compra' del mercado. Debajo de 1 el mercado está en pérdida (zona de piso); muy arriba, en euforia (zona de techo).",
+    "venta": "Umbral de euforia de este ciclo, extrapolado de los techos de MVRV de ciclos anteriores (5,88 → 4,72 → 3,96 → …), con piso 1,5. Hoy equivale a BTC sobre USD {usd}. Solo se vende dentro de la ventana del halving y con las 4 condiciones.",
+    "recompra": "Umbral de piso de este ciclo, extrapolado de los pisos de MVRV anteriores. Hoy equivale a BTC bajo USD {usd}. Debajo, se recompra 1/3 de los USDC por mes.",
+    "fase": "En qué etapa del ciclo está la estrategia y qué hace en esta etapa.",
+    "ciclo": "Bitcoin repite un ciclo de unos 4 años entre halvings. Históricamente el techo llegó entre 10 y 24 meses después del halving: solo en esa ventana se vende.",
+    "condiciones": "Para vender 3% de los BTC (cada lunes) tienen que cumplirse las cuatro a la vez.",
+    "Ventana del halving": "Que estemos entre 10 y 24 meses después del último halving, cuando históricamente estuvieron los techos.",
+    "Euforia reciente": "Que el MVRV haya superado el umbral de venta en algún momento de los últimos 90 días.",
+    "Cerca del máximo": "Que el precio de ayer esté a menos de 25% del máximo de los últimos 6 meses: no se vende después de que ya cayó fuerte.",
+    "Giro de tendencia": "Que el precio de ayer esté debajo de su media de 20 días: espera a que la suba pierda fuerza para vender.",
+}
+
+
+def info(texto: str) -> str:
+    """Ícono ⓘ con tooltip (mouse: pasar por encima; dedo: tocar)."""
+    if not texto:
+        return ""
+    return f"<span class='i' tabindex='0' role='button' aria-label='{html.escape(texto)}' data-tip='{html.escape(texto)}'>i</span>"
+
+
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
 COL = {"guardar": "#f2a600", "compra": "#257de0", "venta": "#f47230", "recompra": "#00b894", "adelanto": "#6a4ce2", "pago": "#888888"}
 NOMBRE = {"guardar": "Guardado", "compra": "Compra", "venta": "Venta", "recompra": "Recompra", "adelanto": "Adelanto", "pago": "Pago",
@@ -101,7 +127,7 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     nuc = cfg["ventas"]["nucleo"] * estado["btc_maximo"]
 
     def tile(titulo, valor_, sub=""):
-        return (f"<div class='tile'><div class='tt'>{titulo}</div><div class='tv'>{valor_}</div>"
+        return (f"<div class='tile'><div class='tt'>{titulo}{info(AYUDA[titulo])}</div><div class='tv'>{valor_}</div>"
                 f"<div class='ts'>{sub}</div></div>")
 
     res = valor - aportado
@@ -119,7 +145,7 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     # ---- mercado
     a, b = cfg["ventas"]["meses_desde_halving"]
     conds = condiciones_techo(ind, cfg)
-    filas_c = "".join(f"<li>{'✅' if c.cumple else '❌'} <b>{e(c.nombre)}</b><br><span>{e(c.detalle)}</span></li>"
+    filas_c = "".join(f"<li>{'✅' if c.cumple else '❌'} <b>{e(c.nombre)}</b>{info(AYUDA.get(c.nombre, ''))}<br><span>{e(c.detalle)}</span></li>"
                       for c in conds)
     hacia_venta = ind.venta / ind.mvrv - 1
     hacia_recompra = ind.recompra / ind.mvrv - 1
@@ -144,14 +170,15 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
              f"<div class='win' style='left:{a / total:.1%};width:{(b - a) / total:.1%}' title='Ventana de venta'></div>"
              f"<div class='now' style='left:{pos:.1%}'><span>hoy</span></div></div>"
              f"<div class='barl'><span style='left:{(a + b) / 2 / total:.1%}'>ventana de venta (meses {a}–{b})</span></div></div>")
+    rp = precio / ind.mvrv if ind.mvrv else 0
     mercado = (f"<div class='card'><h2>Mercado hoy</h2>"
-               f"<div class='kv'><div><span>BTC</span><b>USD {fm(precio)}</b></div>"
-               f"<div><span>MVRV</span><b>{fm(ind.mvrv, 2)}</b></div>"
-               f"<div><span>Vende con MVRV ≥</span><b>{fm(ind.venta, 2)}</b></div>"
-               f"<div><span>Recompra con MVRV &lt;</span><b>{fm(ind.recompra, 2)}</b></div></div>"
-               f"<p class='fase'>{e(fase(ind, cfg, estado))}</p><p>{dist}</p>"
-               f"<h3>Ciclo de halving</h3>{barra}"
-               f"<h3>Condiciones de venta</h3><ul class='conds'>{filas_c}</ul></div>")
+               f"<div class='kv'><div><span>BTC{info(AYUDA['BTC'])}</span><b>USD {fm(precio)}</b></div>"
+               f"<div><span>MVRV{info(AYUDA['MVRV'].format(rp=fm(rp)))}</span><b>{fm(ind.mvrv, 2)}</b></div>"
+               f"<div><span>Vende con MVRV ≥{info(AYUDA['venta'].format(usd=fm(ind.venta * rp)))}</span><b>{fm(ind.venta, 2)}</b></div>"
+               f"<div><span>Recompra con MVRV &lt;{info(AYUDA['recompra'].format(usd=fm(ind.recompra * rp)))}</span><b>{fm(ind.recompra, 2)}</b></div></div>"
+               f"<p class='fase'>{e(fase(ind, cfg, estado))}{info(AYUDA['fase'])}</p><p>{dist}</p>"
+               f"<h3>Ciclo de halving{info(AYUDA['ciclo'])}</h3>{barra}"
+               f"<h3>Condiciones de venta{info(AYUDA['condiciones'])}</h3><ul class='conds'>{filas_c}</ul></div>")
 
     # ---- gráficos
     d2 = df[df.index >= pd.Timestamp(hoy) - pd.Timedelta(days=1830)].dropna()  # 5 años; se ven 2 por defecto
@@ -222,7 +249,8 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
 
     sim = json.dumps(simulador(df, estado, cfg))
     return PLANTILLA.format(
-        fecha=f"{hoy:%d/%m/%Y}", dato=f"{ind.fecha_dato:%d/%m/%Y}", tiles=tiles, mercado=mercado,
+        fecha=f"{hoy:%d/%m/%Y}", dato=f"{ind.fecha_dato:%d/%m/%Y}",
+        h_precio=f"USD {fm(precio)}", h_mvrv=fm(ind.mvrv, 2), h_btc=f"{fm(btc, 4)} BTC", tiles=tiles, mercado=mercado,
         g_precio=g_precio, g_mvrv=g_mvrv, ley=ley or "<span class='mut'>Los puntos son tus operaciones.</span>",
         g_tenencia=g_tenencia or "<div class='card'><h2>Tus BTC en el tiempo</h2><p class='mut'>Aparece cuando haya pasos registrados.</p></div>",
         pendientes=pendientes, pasos=pasos, sim=sim.replace("</", "<\\/")).replace("/*GRAFICOS*/", JS_GRAFICOS)
@@ -231,14 +259,15 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
 PLANTILLA = """<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Panel estrategia BTC</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2732%27 fill=%27%23f7931a%27/%3E%3Ctext x=%2732%27 y=%2746%27 font-size=%2740%27 font-weight=%27700%27 text-anchor=%27middle%27 fill=%27white%27 font-family=%27Arial,sans-serif%27%3E%E2%82%BF%3C/text%3E%3C/svg%3E">
 <style>
 :root{{--bg:#f3f4f6;--s:#fff;--t:#191919;--t2:#666;--line:#e5e7eb;--acc:#f7931a;--blue:#257de0;--sell:#f47230;--buy:#00b894}}
 *{{box-sizing:border-box;min-width:0}}
 body{{margin:0;background:var(--bg);color:var(--t);font:15px/1.45 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}}
 .in{{max-width:1480px;margin:0 auto;padding:0 clamp(10px,2vw,28px)}}
-header{{background:#111827;color:#fff}}header .in{{padding-top:14px;padding-bottom:14px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px}}
-header small{{color:var(--acc);font-weight:700;letter-spacing:.5px;width:100%}}
-header h1{{margin:0;font-size:20px;font-weight:600}}header p{{margin:0;color:#aab;font-size:13px}}
+header{{background:#111827;color:#fff}}header .in{{padding-top:clamp(18px,2.6vw,32px);padding-bottom:clamp(18px,2.6vw,32px);display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}}
+header small{{color:var(--acc);font-weight:700;letter-spacing:1px;width:100%;font-size:clamp(13px,1.1vw,15px)}}.logo{{width:clamp(40px,4vw,56px);height:clamp(40px,4vw,56px);flex:none}}
+header h1{{margin:0;font-size:clamp(26px,3.2vw,40px);font-weight:700;letter-spacing:-.5px}}header p{{margin:0;color:#aab;font-size:clamp(13px,1.1vw,16px)}}.htx{{display:flex;flex-direction:column;gap:2px}}.hk{{margin-left:auto;display:flex;gap:18px;text-align:right}}.hk span{{display:block;color:#aab;font-size:12px}}.hk b{{font-size:clamp(18px,1.8vw,24px);font-variant-numeric:tabular-nums}}
 nav{{display:flex;gap:6px;padding-top:10px}}
 nav button{{flex:0 1 220px;border:0;padding:10px 14px;border-radius:10px 10px 0 0;background:#e5e7eb;font:600 15px inherit;color:var(--t2);cursor:pointer}}
 nav button.on{{background:var(--s);color:var(--t)}}
@@ -271,6 +300,10 @@ h2{{font-size:17px;margin:0 0 8px}}h3{{font-size:14px;margin:16px 0 6px}}
 .tb button.on{{background:#191919;border-color:#191919;color:#fff}}.tb .rs{{margin-left:auto}}
 .tb .ym{{display:inline-flex;gap:4px;margin-left:6px}}.tb input{{width:76px;border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:12px inherit}}
 .chart svg{{touch-action:pan-y;cursor:grab}}.chart svg:active{{cursor:grabbing}}.chart .eje{{cursor:ns-resize}}
+.i{{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;margin-left:5px;border-radius:50%;background:#e5e7eb;color:#555;font:700 10px/1 Georgia,serif;font-style:italic;cursor:help;position:relative;vertical-align:1px;text-transform:none;letter-spacing:0}}
+.i:hover,.i:focus{{background:#191919;color:#fff;outline:none}}.kv span.i{{display:inline-flex;font-size:10px;color:#555}}.kv span.i:hover,.kv span.i:focus{{color:#fff}}
+.i.izq::after{{left:-6px!important;transform:none!important}}.i.der::after{{left:auto!important;right:-6px;transform:none!important}}
+.i:hover::after,.i:focus::after{{content:attr(data-tip);position:absolute;z-index:30;left:50%;top:calc(100% + 8px);transform:translateX(-50%);width:max-content;max-width:min(300px,80vw);background:#111827;color:#fff;font:400 13px/1.4 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-style:normal;padding:8px 10px;border-radius:8px;white-space:normal;box-shadow:0 6px 20px rgba(0,0,0,.18);text-align:left}}
 .ayuda{{font-size:12px;color:var(--t2);margin:4px 0 0}}
 .tip{{position:absolute;pointer-events:none;background:#111827;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;white-space:nowrap;display:none;z-index:5}}
 table{{width:100%;border-collapse:collapse;font-size:14px}}td,th{{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}}
@@ -281,9 +314,13 @@ iframe{{width:100%;height:1600px;border:0;display:block;background:var(--bg)}}
 footer{{text-align:center;color:var(--t2);font-size:12px;margin:14px 0 24px}}
 @media(max-width:1100px){{.g2{{grid-template-columns:minmax(0,1fr)}}}}
 @media(max-width:820px){{.tiles{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}
+@media(max-width:700px){{.hk{{margin-left:0;width:100%;text-align:left;justify-content:space-between}}}}
 @media(max-width:520px){{.conds{{grid-template-columns:minmax(0,1fr)}}.tv{{font-size:18px}}nav button{{flex:1}}}}
 </style></head><body>
-<header><div class="in"><small>₿ ESTRATEGIA BTC POR ZONAS</small><h1>Panel al {fecha}</h1><p>Datos de mercado al {dato}</p></div></header>
+<header><div class="in"><small>ESTRATEGIA BTC POR ZONAS</small>
+<svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#f7931a"/><text x="32" y="46" font-size="40" font-weight="700" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif">₿</text></svg>
+<div class="htx"><h1>Panel al {fecha}</h1><p>Datos de mercado al {dato}</p></div>
+<div class="hk"><div><span>BTC</span><b>{h_precio}</b></div><div><span>MVRV</span><b>{h_mvrv}</b></div><div><span>Tenés</span><b>{h_btc}</b></div></div></div></header>
 <div class="in"><nav><button class="on" data-t="r">Resumen</button><button data-t="s">Simulador</button></nav></div>
 <main>
 <section class="tab on" id="t-r"><div class="in">
@@ -301,6 +338,7 @@ footer{{text-align:center;color:var(--t2);font-size:12px;margin:14px 0 24px}}
 </main>
 <script>
 const SIM={sim};
+document.querySelectorAll('.i').forEach(el=>{{const lado=()=>{{const r=el.getBoundingClientRect(),w=innerWidth;el.classList.toggle('izq',r.left<w*0.45);el.classList.toggle('der',r.left>=w*0.45)}};el.addEventListener('pointerenter',lado);el.addEventListener('focus',lado)}});
 const sim=document.getElementById('sim');
 function ajustar(){{try{{const d=sim.contentDocument;if(d&&d.body)sim.style.height=Math.max(600,d.documentElement.scrollHeight)+'px'}}catch(e){{}}}}
 sim.addEventListener('load',()=>{{ajustar();try{{new ResizeObserver(ajustar).observe(sim.contentDocument.body)}}catch(e){{setInterval(ajustar,1000)}}}});
