@@ -44,6 +44,7 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}
         run: |
           if [ -n "${{ github.event.inputs.forzar }}" ]; then
             python -m estrategia.main --forzar "${{ github.event.inputs.forzar }}"
@@ -76,3 +77,17 @@ jobs:
           done
           git diff --cached --quiet || git commit -m "Estado actualizado $(date -u +%F)"
           git push origin datos
+      - name: Avisar si la corrida falló
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -n "$TELEGRAM_BOT_TOKEN" ]; then
+            curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+              --data-urlencode "text=⚠️ Health check: la corrida de la app falló. Detalle: ${RUN_URL}" > /dev/null
+          fi
+          if [ -n "$HEALTHCHECK_URL" ]; then curl -s "${HEALTHCHECK_URL}/fail" > /dev/null; fi

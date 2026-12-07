@@ -13,6 +13,14 @@ ventas:
   dias_euforia: 90            # el MVRV tocó el umbral en los últimos 90 días
   umbral_minimo: 1.5
 
+revision_modelo:              # alertas cuando un supuesto de la estrategia puede estar fallando (no cambian reglas)
+  activa: true
+  superciclo_sobre_referencia: 1.3   # 4 semanas con el precio 30% arriba de tu precio de venta, pasada la ventana
+  meses_sin_piso: 40          # mes del ciclo en que preocupa no haber visto el piso
+  techo_sobre_umbral: 1.5     # MVRV 50% arriba del umbral de venta: ciclo más fuerte que lo extrapolado
+  salto_precio: 0.3           # saltos diarios que suelen ser errores de datos
+  salto_mvrv: 0.25
+
 confirmadores:
   reserve_risk:
     activo: true              # se muestra junto a compras y recompras; no dispara ni frena nada

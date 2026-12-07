@@ -354,3 +354,61 @@ def test_red_con_tope_no_recompra_mas_caro_y_protege():
     assert any("red de seguridad" in a.titulo for a in evaluar_mes(ind, 90000, c, e))
     aplicar([Accion("recompra", "r", usd=5000, btc=0.05)], e, 1000)        # la referencia baja en proporción
     assert precio_referencia(e) == pytest.approx(100000)
+
+
+# ------------------------------------------------------------------ health check y revisión del modelo
+def test_health_check_avisa_una_vez_y_cuando_se_recupera():
+    import datetime as _dt
+    from estrategia import salud
+    e = estado()
+    t0 = _dt.datetime(2026, 12, 7, 10, tzinfo=_dt.timezone.utc)
+    salud.registrar(e, "coinmetrics", False, "timeout", t0)
+    assert salud.evaluar(e, t0 + _dt.timedelta(hours=1)) == []                 # dentro de la tolerancia (3 h)
+    salud.registrar(e, "coinmetrics", False, "timeout", t0 + _dt.timedelta(hours=4))
+    al = salud.evaluar(e, t0 + _dt.timedelta(hours=4))
+    assert len(al) == 1 and "Coin Metrics" in al[0][0] and "timeout" in al[0][1]
+    assert salud.evaluar(e, t0 + _dt.timedelta(hours=5)) == []                 # no repite
+    salud.registrar(e, "coinmetrics", True, "", t0 + _dt.timedelta(hours=6))
+    al = salud.evaluar(e, t0 + _dt.timedelta(hours=6))
+    assert len(al) == 1 and al[0][2] is True and "volvió" in al[0][0]
+
+
+def test_si_telegram_falla_igual_sale_por_mail(monkeypatch):
+    from estrategia import notificar
+    for k, v in {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "1", "SMTP_HOST": "h", "SMTP_USER": "u",
+                 "SMTP_PASS": "p", "EMAIL_TO": "t"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(notificar, "enviar_telegram", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("telegram caído")))
+    enviados = []
+    monkeypatch.setattr(notificar, "enviar_email", lambda *a, **k: enviados.append(a[0]))
+    notificar.CANALES.clear()
+    usados = notificar.enviar("asunto", "<b>x</b>", "x", cfg())
+    assert usados == ["email"] and enviados == ["asunto"] and notificar.CANALES["telegram"][0] is False
+
+
+def test_revision_del_modelo_superciclo_y_datos_raros():
+    from estrategia import revision
+    from estrategia.reglas import aplicar, Accion
+    c = cfg()
+    e = estado(btc=1.0, btc_maximo=1.0, epoca_actual="2020", ultima_epoca_revisada="2020")
+    aplicar([Accion("venta", "v", usd=4000, btc=0.1)], e, 1000)                # vendió a 40.000
+    d = DF[DF.index < "2023-12-05"]                                             # mes 43: precio ~ 37–44k
+    ind = indicadores(d, pd.Timestamp("2023-12-05"), c, e)
+    assert not any(k.startswith("superciclo") for k, _, _ in revision.evaluar(d, ind, e, c, dt.date(2023, 12, 5), 41000))
+    e2 = estado(btc=1.0, btc_maximo=1.0, epoca_actual="2020", ultima_epoca_revisada="2020")
+    aplicar([Accion("venta", "v", usd=2000, btc=0.1)], e2, 1000)               # vendió a 20.000: hoy +100%
+    al = revision.evaluar(d, ind, e2, c, dt.date(2023, 12, 5), 41000)
+    assert any(k.startswith("superciclo") for k, _, _ in al)
+    assert not revision.evaluar(d, ind, e2, c, dt.date(2023, 12, 6), 41000)     # una sola vez
+    raro = d.copy(); raro.iloc[-1, raro.columns.get_loc("precio")] *= 2
+    assert any(k.startswith("datos_raros") for k, _, _ in revision.evaluar(raro, ind, e2, c, dt.date(2023, 12, 5), 41000))
+    p = revision.prompt_claude("Posible superciclo", "texto", ind, e2, c, 41000, dt.date(2023, 12, 5))
+    assert "Sé crítico" in p and "precio de referencia de venta USD 20,000" in p
+
+
+def test_escenarios_de_estres_bien_formados():
+    from estres.escenarios import ESCENARIOS, montecarlo
+    for n, (desc, pts) in {**ESCENARIOS, **montecarlo(10)}.items():
+        xs = [x for x, _ in pts]
+        assert xs[0] == 0 and xs[-1] == 96 and all(y > 0 for _, y in pts), n
+    assert montecarlo(5) == montecarlo(5)                                        # reproducible

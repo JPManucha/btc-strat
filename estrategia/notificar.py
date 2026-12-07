@@ -146,16 +146,27 @@ def enviar_email(asunto: str, html_msg: str, texto: str, email_html: str | None 
         s.send_message(msg)
 
 
+CANALES: dict[str, tuple[bool, str]] = {}   # resultado del último envío por canal (para el health check)
+
+
 def enviar(asunto: str, html_msg: str, texto: str, cfg: dict, email_html: str | None = None,
            botones: list | None = None, adjunto: str | None = None) -> list[str]:
-    """Envía por los canales configurados. Devuelve los canales usados."""
+    """Envía por los canales configurados. Si un canal falla, sigue con el otro. Devuelve los canales que funcionaron."""
     usados = []
     if cfg["notificaciones"].get("telegram") and telegram_activo():
-        enviar_telegram(html_msg, botones)
-        if adjunto:
-            enviar_documento(adjunto, "Panel: resumen, gráficos y simulador. Abrilo en el navegador.")
-        usados.append("telegram")
+        try:
+            enviar_telegram(html_msg, botones)
+            if adjunto:
+                enviar_documento(adjunto, "Panel: resumen, gráficos y simulador. Abrilo en el navegador.")
+            usados.append("telegram")
+            CANALES["telegram"] = (True, "")
+        except Exception as ex:  # noqa: BLE001
+            CANALES["telegram"] = (False, str(ex))
     if cfg["notificaciones"].get("email") and email_activo():
-        enviar_email(asunto, html_msg, texto, email_html, adjunto)
-        usados.append("email")
+        try:
+            enviar_email(asunto, html_msg, texto, email_html, adjunto)
+            usados.append("email")
+            CANALES["email"] = (True, "")
+        except Exception as ex:  # noqa: BLE001
+            CANALES["email"] = (False, str(ex))
     return usados

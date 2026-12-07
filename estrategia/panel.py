@@ -15,6 +15,7 @@ import pandas as pd
 
 from .reglas import Indicadores, condiciones_techo, epoca, halvings
 from .mensajes import confirmador, fase
+from . import salud
 
 TPL_SIM = Path(__file__).with_name("simulador.tpl.html")
 AYUDA = {
@@ -27,6 +28,7 @@ AYUDA = {
     "venta": "Umbral de euforia de este ciclo, extrapolado de los techos de MVRV de ciclos anteriores (5,88 → 4,72 → 3,96 → …), con piso 1,5. Hoy equivale a BTC sobre USD {usd}. Solo se vende dentro de la ventana del halving y con las 4 condiciones.",
     "recompra": "Umbral de piso de este ciclo, extrapolado de los pisos de MVRV anteriores. Hoy equivale a BTC bajo USD {usd}. Debajo, se recompra 1/3 de los USDC por mes.",
     "rr": "Reserve Risk (BGeometrics): precio ÷ 'HODL Bank', la convicción acumulada de los holders de largo plazo. Cuando es muy bajo, el precio está barato frente a esa convicción. En todos los pisos quedó entre 0,0004 y 0,0007 (2015: 0,00063 · 2018: 0,00068 · 2020: 0,00070 · 2022: 0,00041). Debajo de {u} confirma una compra; no dispara ni frena nada, la regla de MVRV manda.",
+    "salud": "Health check: cada corrida registra si respondieron los proveedores (Coin Metrics, CoinGecko, BGeometrics) y los canales (Telegram, mail). Si uno falla más que su tolerancia, te llega un aviso por el otro canal, y otro cuando se recupera.",
     "fase": "En qué etapa del ciclo está la estrategia y qué hace en esta etapa.",
     "ciclo": "Bitcoin repite un ciclo de unos 4 años entre halvings. Históricamente el techo llegó entre 10 y 24 meses después del halving: solo en esa ventana se vende.",
     "condiciones": "Para vender 3% de los BTC (cada lunes) tienen que cumplirse las cuatro a la vez.",
@@ -246,6 +248,13 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
         f"<td class='n'>{fm(h['precio']) if h['precio'] else ''}</td>"
         f"<td class='mut'>{e(h['origen'])}</td><td class='n'>{fm(h['btc_total'], 6)}</td></tr>"
         for h in reversed(hist[-200:]))
+    filas_s = "".join(f"<tr><td>{'🟢' if ok else '🔴'} {e(n)}</td><td class='mut'>{e(det)}</td></tr>" for n, ok, det in salud.resumen(estado))
+    alertas = sorted(estado.get("alertas_modelo", {}).items(), key=lambda x: x[1], reverse=True)[:5]
+    filas_a = "".join(f"<li>{e(f)} · {e(k.split('-')[0].replace('_', ' '))}</li>" for k, f in alertas)
+    salud_html = (f"<div class='card'><h2>Estado de los datos{info(AYUDA['salud'])}</h2>"
+                  + (f"<div class='scroll'><table>{filas_s}</table></div>" if filas_s else "<p class='mut'>Todavía sin chequeos.</p>")
+                  + (f"<h3>Últimas alertas de revisión del modelo</h3><ul class='mut'>{filas_a}</ul>" if filas_a else "")
+                  + "</div>")
     pendientes = (f"<div class='card'><h2>Pendientes de confirmar</h2>"
                   + (f"<div class='scroll'><table>{t_pend}</table></div>" if t_pend else "<p class='mut'>Nada pendiente.</p>")
                   + "</div>")
@@ -263,7 +272,7 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
         h_precio=f"USD {fm(precio)}", h_mvrv=fm(ind.mvrv, 2), h_btc=f"{fm(btc, 4)} BTC", tiles=tiles, mercado=mercado,
         g_precio=g_precio, g_mvrv=g_mvrv, ley=ley or "<span class='mut'>Los puntos son tus operaciones.</span>",
         g_tenencia=g_tenencia or "<div class='card'><h2>Tus BTC en el tiempo</h2><p class='mut'>Aparece cuando haya pasos registrados.</p></div>",
-        pendientes=pendientes, pasos=pasos, sim=sim.replace("</", "<\\/")).replace("/*GRAFICOS*/", JS_GRAFICOS)
+        pendientes=pendientes + salud_html, pasos=pasos, sim=sim.replace("</", "<\\/")).replace("/*GRAFICOS*/", JS_GRAFICOS)
 
 
 PLANTILLA = """<!DOCTYPE html>
@@ -277,7 +286,7 @@ body{{margin:0;background:var(--bg);color:var(--t);font:15px/1.45 -apple-system,
 .in{{max-width:1480px;margin:0 auto;padding:0 clamp(10px,2vw,28px)}}
 header{{background:#111827;color:#fff}}header .in{{padding-top:clamp(18px,2.6vw,32px);padding-bottom:clamp(18px,2.6vw,32px);display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}}
 header small{{color:var(--acc);font-weight:700;letter-spacing:1px;width:100%;font-size:clamp(13px,1.1vw,15px)}}.logo{{width:clamp(40px,4vw,56px);height:clamp(40px,4vw,56px);flex:none}}
-header h1{{margin:0;font-size:clamp(26px,3.2vw,40px);font-weight:700;letter-spacing:-.5px}}header p{{margin:0;color:#aab;font-size:clamp(13px,1.1vw,16px)}}.htx{{display:flex;flex-direction:column;gap:2px}}.hk{{margin-left:auto;display:flex;gap:18px;text-align:right}}.hk span{{display:block;color:#aab;font-size:12px}}.hk b{{font-size:clamp(18px,1.8vw,24px);font-variant-numeric:tabular-nums}}
+header h1{{margin:0;font-size:clamp(26px,3.2vw,40px);font-weight:700;letter-spacing:-.5px}}header p{{margin:0;color:#aab;font-size:clamp(13px,1.1vw,16px)}}.htx{{display:flex;flex-direction:column;gap:2px}}
 nav{{display:flex;gap:6px;padding-top:10px}}
 nav button{{flex:0 1 220px;border:0;padding:10px 14px;border-radius:10px 10px 0 0;background:#e5e7eb;font:600 15px inherit;color:var(--t2);cursor:pointer}}
 nav button.on{{background:var(--s);color:var(--t)}}
@@ -325,13 +334,11 @@ iframe{{width:100%;height:1600px;border:0;display:block;background:var(--bg)}}
 footer{{text-align:center;color:var(--t2);font-size:12px;margin:14px 0 24px}}
 @media(max-width:1100px){{.g2{{grid-template-columns:minmax(0,1fr)}}}}
 @media(max-width:820px){{.tiles{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}
-@media(max-width:700px){{.hk{{margin-left:0;width:100%;text-align:left;justify-content:space-between}}}}
 @media(max-width:520px){{.conds{{grid-template-columns:minmax(0,1fr)}}.tv{{font-size:18px}}nav button{{flex:1}}}}
 </style></head><body>
 <header><div class="in"><small>ESTRATEGIA BTC POR ZONAS</small>
 <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#f7931a"/><text x="32" y="46" font-size="40" font-weight="700" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif">₿</text></svg>
-<div class="htx"><h1>Panel al {fecha}</h1><p>Datos de mercado al {dato}</p></div>
-<div class="hk"><div><span>BTC</span><b>{h_precio}</b></div><div><span>MVRV</span><b>{h_mvrv}</b></div><div><span>Tenés</span><b>{h_btc}</b></div></div></div></header>
+<div class="htx"><h1>Panel al {fecha}</h1><p>Datos de mercado al {dato}</p></div></div></header>
 <div class="in"><nav><button class="on" data-t="r">Resumen</button><button data-t="s">Simulador</button></nav></div>
 <main>
 <section class="tab on" id="t-r"><div class="in">
