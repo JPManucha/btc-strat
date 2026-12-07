@@ -598,3 +598,17 @@ def test_variantes_de_venta_desactivadas_por_defecto():
     assert condiciones_techo(ind(1.3), c)[1].cumple                                        # sin exigir el MVRV de hoy
     c["ventas"]["mvrv_actual_sobre_umbral"] = 0.9
     assert not condiciones_techo(ind(1.3), c)[1].cumple and condiciones_techo(ind(1.4), c)[1].cumple
+
+
+def test_venta_creciente_empieza_chica_y_sube_con_cada_venta():
+    from estrategia.reglas import Indicadores, porcentaje_venta
+    c = cfg()
+    c["ventas"]["escala"] = "creciente"
+    ind = Indicadores(pd.Timestamp("2029-06-01"), 150000, 1.8, 160000, 160000, 0, 1.8, 0, 0, 0, 14, venta=1.5, recompra=1.0)
+    assert [round(porcentaje_venta(ind, c, {"ventas_ciclo_actual": n}), 3) for n in (0, 1, 2, 5, 9)] == [0.01, 0.02, 0.03, 0.06, 0.06]
+    c["ventas"]["escala_tope"] = 0.04
+    assert porcentaje_venta(ind, c, {"ventas_ciclo_actual": 9}) == 0.04
+    e = estado(btc=1.0, btc_maximo=1.0, ventas_ciclo_actual=2)
+    acc = evaluar_semana(Indicadores(pd.Timestamp("2029-06-01"), 150000, 1.8, 160000, 160000, 0, 1.8, 0, 0, 0, 14,
+                                     venta=1.5, recompra=1.0), 150000, c, e)
+    assert acc[0].titulo == "Vender 3% de tus BTC" and acc[0].btc == pytest.approx(0.03)

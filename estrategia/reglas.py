@@ -157,16 +157,33 @@ def condiciones_techo(ind: Indicadores, cfg: dict) -> list[Condicion]:
     ]
 
 
-def porcentaje_venta(ind: Indicadores, cfg: dict) -> float:
-    """Porcentaje semanal a vender. Con ventas.escala = por_euforia vende menos cerca del umbral y más cuanto más
-    alto está el MVRV: 1/3 del porcentaje con el MVRV debajo del umbral, el porcentaje completo hasta 25% arriba y
-    el doble más arriba."""
+def porcentaje_venta(ind: Indicadores, cfg: dict, estado: dict | None = None) -> float:
+    """Porcentaje semanal a vender según ventas.escala:
+    - fija: siempre porcentaje_semanal.
+    - por_euforia: 1/3 del porcentaje bajo el umbral, completo hasta 25% arriba, doble más arriba.
+    - creciente: empieza en escala_inicio (1%) y suma escala_paso (1%) por cada venta previa del ciclo, hasta escala_tope (6%).
+    - temporal: según el mes del ciclo (los techos fueron cerca del mes 17–18): 1% hasta el mes 14, 3% hasta el 17, 5% después.
+    - cercania: según qué tan cerca del máximo de 6 meses está el precio: 1% debajo del 85%, 3% hasta el 95%, 6% arriba.
+    - euforia_fuerte: según el MVRV sobre el umbral: 2% hasta 10% arriba, 4% hasta 30%, 8% más arriba.
+    """
     v = cfg["ventas"]
     base = v["porcentaje_semanal"]
-    if v.get("escala") != "por_euforia" or not ind.venta:
-        return base
-    r = ind.mvrv / ind.venta
-    return base / 3 if r < 1 else base if r < 1.25 else base * 2
+    modo = v.get("escala", "fija")
+    r = ind.mvrv / ind.venta if ind.venta else 1.0
+    if modo == "por_euforia":
+        return base / 3 if r < 1 else base if r < 1.25 else base * 2
+    if modo == "euforia_fuerte":
+        return 0.02 if r < 1.1 else 0.04 if r < 1.3 else 0.08
+    if modo == "creciente":
+        n = (estado or {}).get("ventas_ciclo_actual", 0)
+        return min(v.get("escala_tope", 0.06), v.get("escala_inicio", 0.01) + v.get("escala_paso", 0.01) * n)
+    if modo == "temporal":
+        m = ind.meses_halving
+        return 0.01 if m < 14 else 0.03 if m < 17 else 0.05
+    if modo == "cercania":
+        c = ind.precio / ind.max180 if ind.max180 else 0
+        return 0.01 if c < 0.85 else 0.03 if c < 0.95 else 0.06
+    return base
 
 
 def evaluar_semana(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict) -> list[Accion]:
@@ -174,7 +191,7 @@ def evaluar_semana(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict
     cond = condiciones_techo(ind, cfg)
     if all(c.cumple for c in cond):
         piso_nucleo = cfg["ventas"]["nucleo"] * estado["btc_maximo"]
-        pct = porcentaje_venta(ind, cfg)
+        pct = porcentaje_venta(ind, cfg, estado)
         btc = min(pct * estado["btc"], max(0.0, estado["btc"] - piso_nucleo))
         if btc > 0:
             acciones.append(Accion("venta", f"Vender {pct:.0%} de tus BTC", usd=btc * precio_ejec, btc=btc,
