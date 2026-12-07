@@ -27,6 +27,11 @@ Se probaron 10 escenarios diseñados para romper las reglas (superciclo sin bear
 - La estrategia le gana al DCA en 9 de 10 escenarios (mediana +14% a +68% en BTC).
 - **Superciclo** (suba sin bear después del techo): pierde contra el DCA (mediana −9%, peor −30%). Es el riesgo estructural de vender en el techo; ningún ajuste lo elimina sin bajar mucho el promedio.
 - La **red de seguridad** (mes 33) a veces recompra más caro de lo que vendió (11 de 110 caminos). Es el costo del seguro contra el superciclo: con `recompra.red_con_tope: true` no pasa nunca y el promedio mejora +0,8 pp, pero en el superciclo la pérdida sube a −15%.
+- **Detectar el superciclo a tiempo** (dic-2026, con venta creciente y tope): ninguna regla automática con precio y MVRV ayudó.
+  - Recompra de protección apenas termina la ventana (precio > 1,5× tu venta): superciclo −16% → −20%, ciclo largo −0,5% → −14%.
+  - Volver a vender poco si el precio supera tu venta más alta (×1,1 / ×1,2): superciclo −16% sin cambio, historia −2 pp.
+  - Núcleo 60% / 65%: superciclo −14% / −13%, pero historia 2016–26 +58% → +52% / +48%.
+  - Conclusión: el daño del superciclo se hace al vender y no se distingue de un ciclo largo hasta que ya pasó. Se acota con el núcleo del 50% y se decide a mano con la alerta "Posible superciclo" y la sugerencia del tope.
 - No modelado: comisiones y spread, impuestos sobre ventas con ganancia, riesgo de contraparte de los USDC.
 
 ## Health check de datos y canales

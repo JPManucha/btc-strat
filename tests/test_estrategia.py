@@ -716,3 +716,38 @@ def test_tope_desde_botones_y_mail(monkeypatch):
     assert ajustes.interpretar_mail("[BTC] TOPE SI\nEnviado desde el aviso") is True
     assert ajustes.interpretar_mail("Re: [BTC] TOPE NO") is False
     assert ajustes.interpretar_mail("[BTC] HECHO V250310") is None
+
+
+def test_alerta_de_superciclo_trae_que_mirar_y_el_texto_para_la_ia_lo_pide():
+    from estrategia import revision
+    from estrategia.reglas import Accion
+    c = cfg()
+    e = estado(btc=1.0, btc_maximo=1.0, epoca_actual="2020", ultima_epoca_revisada="2020")
+    aplicar([Accion("venta", "v", usd=2000, btc=0.1)], e, 1000)
+    d = DF[DF.index < "2023-12-05"]
+    ind = indicadores(d, pd.Timestamp("2023-12-05"), c, e)
+    sc = [x for x in revision.evaluar(d, ind, e, c, dt.date(2023, 12, 5), 41000) if x[0].startswith("superciclo")][0]
+    assert "Qué mirar antes de decidir" in sc[2] and "Precio realizado:" in sc[2] and "en 90 días" in sc[2]
+    assert all(n in sc[2] for n, _, _ in revision.SENALES_EXTERNAS)
+    pr = revision.prompt_claude(sc[1], sc[2], ind, e, c, 41000, dt.date(2023, 12, 5))
+    assert "superciclo o a un ciclo que se atrasó" in pr and "Sé crítico" in pr
+    otro = revision.prompt_claude("Salto raro en los datos", "x", ind, e, c, 41000, dt.date(2023, 12, 5))
+    assert "superciclo o a un ciclo" not in otro
+
+
+def test_tendencia_del_precio_realizado():
+    from estrategia import revision
+    idx = pd.date_range("2030-01-01", periods=120, freq="D")
+    df = pd.DataFrame({"precio": [100.0] * 120, "mvrv": [1.0] * 30 + [1.0 / 1.3] * 90}, index=idx)   # realizado 100 → 130
+    assert revision.tendencia_realizado(df) == pytest.approx(0.3)
+    assert "apunta a superciclo" in revision.senales(df)
+
+
+def test_sugerencia_del_tope_trae_senales_y_texto_para_la_ia():
+    from estrategia import ajustes
+    c = cfg()
+    e, ind = _ciclo_largo()
+    s = ajustes.sugerir(ind, e, c, 60000, dt.date(2022, 12, 1), df=DF[DF.index < "2022-12-01"])
+    assert "Qué mirar antes de decidir" in s[1] and "Flujos de los ETF spot" in s[1]
+    asunto, h, t, m, bt = ajustes.mensaje(s[1], False, "yo@gmail.com", "PROMPT DE PRUEBA")
+    assert all("PROMPT DE PRUEBA" in x for x in (h, t, m))

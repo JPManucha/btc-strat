@@ -16,6 +16,42 @@ def _meses(d: pd.Timestamp, m: float) -> pd.Timestamp:
     return d + pd.Timedelta(days=m * 30.44)
 
 
+# Señales que distinguen un superciclo de un ciclo que solo se atrasó. El modelo no las tiene (o no hay historia
+# suficiente para probarlas), así que van como lista para mirar antes de decidir.
+SENALES_EXTERNAS = [
+    ("Holders de largo plazo (LTH supply)", "si siguen acumulando después del techo apunta a superciclo; si bajan fuerte, "
+     "están distribuyendo como en un techo normal", "BGeometrics, Glassnode, CheckOnChain"),
+    ("Flujos de los ETF spot", "entradas netas sostenidas por semanas = demanda nueva que no estaba en ciclos anteriores",
+     "Farside Investors"),
+    ("Apalancamiento (funding y open interest)", "máximos con funding bajo = suba sana; funding muy alto y OI récord = "
+     "euforia apalancada, típica de techo", "Coinglass"),
+    ("Liquidez global (M2, tasas de la Fed)", "expansión de liquidez acompañó las subas largas; endurecimiento, los bear",
+     "TradingView, indicador GLOBAL M2; anuncios de la Fed"),
+]
+
+
+def tendencia_realizado(df: pd.DataFrame, dias: int = 90) -> float | None:
+    """Cambio del precio realizado (precio ÷ MVRV) en los últimos `dias`: capital nuevo entrando."""
+    r = (df["precio"] / df["mvrv"]).dropna()
+    if len(r) <= dias:
+        return None
+    return float(r.iloc[-1] / r.iloc[-dias - 1] - 1)
+
+
+def senales(df: pd.DataFrame, html_: bool = False) -> str:
+    """Lista de qué mirar antes de decidir si es superciclo (texto plano o HTML)."""
+    t = tendencia_realizado(df)
+    lineas = []
+    if t is not None:
+        lectura = ("entra capital nuevo rápido, apunta a superciclo" if t > 0.2 else
+                   "sube moderado, no distingue" if t >= 0.05 else "casi quieto: no está entrando capital nuevo")
+        lineas.append(f"Precio realizado: {t:+.0%} en 90 días ({lectura}).")
+    lineas += [f"{n}: {q} ({f})." for n, q, f in SENALES_EXTERNAS]
+    if html_:
+        return "<b>Qué mirar antes de decidir:</b>\n" + "\n".join("• " + html_esc(x) for x in lineas)
+    return "Qué mirar antes de decidir:\n" + "\n".join("- " + x for x in lineas)
+
+
 def evaluar(df: pd.DataFrame, ind: Indicadores, estado: dict, cfg: dict, hoy: dt.date, precio: float) -> list[tuple[str, str, str]]:
     """Devuelve [(clave, título, explicación)] de las alertas nuevas (las ya avisadas no se repiten)."""
     rc = cfg.get("revision_modelo", {})
@@ -37,7 +73,8 @@ def evaluar(df: pd.DataFrame, ind: Indicadores, estado: dict, cfg: dict, hoy: dt
         nuevas.append((f"superciclo-{tag}", "Posible superciclo",
                        f"Pasada la ventana de venta, el precio estuvo las últimas 4 semanas arriba de USD {fm(ref * k)} "
                        f"(más de {k - 1:.0%} sobre tu precio de referencia de venta, USD {fm(ref)}). Es el escenario donde "
-                       "la estrategia pierde contra el DCA: el techo pudo no haber sido el techo."))
+                       "la estrategia pierde contra el DCA: el techo pudo no haber sido el techo. También puede ser un "
+                       "ciclo que se atrasó: con precio y MVRV no se distinguen.\n\n" + senales(df)))
 
     # 2) ciclo débil: terminó la ventana sin que el MVRV llegara al umbral de venta
     ventana = df[(df.index >= _meses(h0, a)) & (df.index <= _meses(h0, b))]
@@ -108,7 +145,10 @@ def prompt_claude(titulo: str, texto: str, ind: Indicadores, estado: dict, cfg: 
         f"y USD {estado.get('usdc', 0):,.0f} en USDC"
         + (f" (precio de referencia de venta USD {ref:,.0f})" if ref else "") + ".\n"
         f"La app me alertó: «{titulo}: {texto}»\n"
-        "Sé crítico: ¿siguen siendo válidos los supuestos de la estrategia en esta situación? ¿Qué riesgos ves, qué "
+        + ("Buscá datos actuales de las señales de la lista (holders de largo plazo, flujos de ETF, funding y open "
+           "interest, liquidez global) y decime si apuntan a un superciclo o a un ciclo que se atrasó, y qué harías con el "
+           "tope de la red de seguridad.\n" if "superciclo" in titulo.lower() or "tope" in titulo.lower() else "")
+        + "Sé crítico: ¿siguen siendo válidos los supuestos de la estrategia en esta situación? ¿Qué riesgos ves, qué "
         "ajustarías y cómo lo probarías con datos antes de cambiar algo?"
     )
 
