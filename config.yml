@@ -12,6 +12,12 @@ ventas:
   dias_media_giro: 20         # precio debajo de su media de 20 días = giro
   dias_euforia: 90            # el MVRV tocó el umbral en los últimos 90 días
   umbral_minimo: 1.5
+  # Variantes probadas para no vender "temprano" (dic-2026, 256 caminos + historia real). Ninguna mejora la historia:
+  #   cerca_del_maximo 0.9 → precio de venta mediano 153k→174k, pero vende mucho menos: historia 2016–26 +49,5% → +20,4%
+  #   dias_media_giro 50   → historia +46,8%;  escala por_euforia → simulaciones +4,7 pp pero historia +33,2%
+  mvrv_actual_sobre_umbral: 0 # >0: además del máximo de 90 días, el MVRV de hoy tiene que estar sobre ese % del umbral
+                              #   (0.9 probado: prácticamente igual, historia +49,9%)
+  escala: fija                # fija | por_euforia (1% bajo el umbral, 3% hasta 25% arriba, 6% más arriba)
 
 revision_modelo:              # alertas cuando un supuesto de la estrategia puede estar fallando (no cambian reglas)
   activa: true

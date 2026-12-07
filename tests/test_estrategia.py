@@ -584,3 +584,17 @@ def test_simulador_muestra_datos_al_pasar_el_mouse():
     s = TPL_SIM.read_text("utf-8")
     assert "function inspeccionar(" in s and 'id="etip"' in s and 'id="ver"' in s
     assert "footer:pie" in s                                                                # operaciones en los tooltips
+
+
+def test_variantes_de_venta_desactivadas_por_defecto():
+    from estrategia.reglas import Indicadores, porcentaje_venta
+    c = cfg()
+    ind = lambda mvrv: Indicadores(pd.Timestamp("2029-06-01"), 150000, mvrv, 160000, 160000, 0, 1.8, 0, 0, 0, 14,
+                                   venta=1.5, recompra=1.0)
+    assert porcentaje_venta(ind(1.3), c) == 0.03                                            # fija
+    c["ventas"]["escala"] = "por_euforia"
+    assert [round(porcentaje_venta(ind(m), c), 3) for m in (1.3, 1.6, 2.0)] == [0.01, 0.03, 0.06]
+    c = cfg()
+    assert condiciones_techo(ind(1.3), c)[1].cumple                                        # sin exigir el MVRV de hoy
+    c["ventas"]["mvrv_actual_sobre_umbral"] = 0.9
+    assert not condiciones_techo(ind(1.3), c)[1].cumple and condiciones_techo(ind(1.4), c)[1].cumple

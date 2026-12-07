@@ -146,8 +146,10 @@ def condiciones_techo(ind: Indicadores, cfg: dict) -> list[Condicion]:
     return [
         Condicion("Ventana del halving", a <= ind.meses_halving <= b,
                   f"{fm(ind.meses_halving, 1)} meses desde el halving (ventana {a}–{b})"),
-        Condicion("Euforia reciente", ind.mvrv_max90 >= ind.venta,
-                  f"MVRV máximo de 90 días {fm(ind.mvrv_max90, 2)} (umbral {fm(ind.venta, 2)})"),
+        Condicion("Euforia reciente", ind.mvrv_max90 >= ind.venta and ind.mvrv >= v.get("mvrv_actual_sobre_umbral", 0) * ind.venta,
+                  f"MVRV máximo de 90 días {fm(ind.mvrv_max90, 2)} (umbral {fm(ind.venta, 2)})"
+                  + (f"; hoy {fm(ind.mvrv, 2)} (mínimo {fm(v['mvrv_actual_sobre_umbral'] * ind.venta, 2)})"
+                     if v.get("mvrv_actual_sobre_umbral") else "")),
         Condicion("Cerca del máximo", ind.precio >= v["cerca_del_maximo"] * ind.max180,
                   f"precio de ayer {fm(ind.precio)} vs {v['cerca_del_maximo']:.0%} del máximo de 6 meses ({fm(ind.max180)})"),
         Condicion("Giro de tendencia", ind.precio < ind.media20,
@@ -155,14 +157,27 @@ def condiciones_techo(ind: Indicadores, cfg: dict) -> list[Condicion]:
     ]
 
 
+def porcentaje_venta(ind: Indicadores, cfg: dict) -> float:
+    """Porcentaje semanal a vender. Con ventas.escala = por_euforia vende menos cerca del umbral y más cuanto más
+    alto está el MVRV: 1/3 del porcentaje con el MVRV debajo del umbral, el porcentaje completo hasta 25% arriba y
+    el doble más arriba."""
+    v = cfg["ventas"]
+    base = v["porcentaje_semanal"]
+    if v.get("escala") != "por_euforia" or not ind.venta:
+        return base
+    r = ind.mvrv / ind.venta
+    return base / 3 if r < 1 else base if r < 1.25 else base * 2
+
+
 def evaluar_semana(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict) -> list[Accion]:
     acciones: list[Accion] = []
     cond = condiciones_techo(ind, cfg)
     if all(c.cumple for c in cond):
         piso_nucleo = cfg["ventas"]["nucleo"] * estado["btc_maximo"]
-        btc = min(cfg["ventas"]["porcentaje_semanal"] * estado["btc"], max(0.0, estado["btc"] - piso_nucleo))
+        pct = porcentaje_venta(ind, cfg)
+        btc = min(pct * estado["btc"], max(0.0, estado["btc"] - piso_nucleo))
         if btc > 0:
-            acciones.append(Accion("venta", "Vender 3% de tus BTC", usd=btc * precio_ejec, btc=btc,
+            acciones.append(Accion("venta", f"Vender {pct:.0%} de tus BTC", usd=btc * precio_ejec, btc=btc,
                                    motivo="Zona de techo: euforia reciente, cerca del máximo y la suba se está dando vuelta.",
                                    condiciones=cond, urgente=True))
         elif estado["btc"] <= 0:
