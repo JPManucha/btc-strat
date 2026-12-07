@@ -25,6 +25,9 @@ pausa_aporte:
 recompra:
   fraccion_mensual: 0.3333    # un tercio de los USDC por mes con MVRV bajo el umbral
   red_seguridad_meses: 33     # desde este mes post-halving, recomprar aunque el MVRV no baje
+  red_con_tope: false         # true: la red solo recompra por debajo del precio al que salieron los USDC (nunca más caro).
+                              #   Pruebas de estrés: +0,8 pp de promedio, pero en un "superciclo" la pérdida pasa de −9% a −15%.
+  proteccion_sobre_referencia: 1.5    # con tope: si el precio supera en 50% esa referencia, recompra 1/3 por mes (corta la pérdida)
   fraccion_red: 0.1667        # un sexto por mes
   umbral_minimo: 1.0
 

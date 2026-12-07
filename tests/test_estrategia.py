@@ -333,3 +333,24 @@ def test_reserve_risk_confirma_compras_sin_cambiar_acciones():
     assert "no confirma" in mensajes.confirmador(e, c)[0] and mensajes.confirmador(e, c)[1] is False
     e.pop("reserve_risk")
     assert mensajes.confirmador(e, c) is None
+
+
+
+def test_red_con_tope_no_recompra_mas_caro_y_protege():
+    from estrategia.reglas import precio_referencia, aplicar, Accion
+    c = cfg()
+    c["recompra"]["red_con_tope"] = True
+    e = estado(btc=1.0, btc_maximo=1.0)
+    aplicar([Accion("venta", "v", usd=10000, btc=0.1)], e, 1000)          # vendió a 100.000
+    assert precio_referencia(e) == pytest.approx(100000)
+    ind = indicadores(DF, pd.Timestamp("2023-04-05"), c, e)                # mes 35 del ciclo 2020, MVRV > umbral
+    ind.mvrv, ind.recompra = 1.5, 1.0
+    ind.media20 = 120000
+    acc = evaluar_mes(ind, 120000, c, e)
+    assert any(a.tipo == "aviso" and "en espera" in a.titulo for a in acc) and not any(a.tipo == "recompra" for a in acc)
+    ind.media20 = 160000
+    assert any("protección" in a.titulo for a in evaluar_mes(ind, 160000, c, e))
+    acc = evaluar_mes(ind, 90000, c, e); ind.media20 = 90000
+    assert any("red de seguridad" in a.titulo for a in evaluar_mes(ind, 90000, c, e))
+    aplicar([Accion("recompra", "r", usd=5000, btc=0.05)], e, 1000)        # la referencia baja en proporción
+    assert precio_referencia(e) == pytest.approx(100000)

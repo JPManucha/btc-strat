@@ -219,6 +219,13 @@ def en_pausa(estado: dict) -> bool:
             and estado.get("ventas_ciclo_actual", 0) > 0)
 
 
+def precio_referencia(estado: dict) -> float | None:
+    """Precio al que 'salieron' los USDC: ventas al precio de venta y aportes guardados al precio de ese mes.
+    Recomprar por debajo de este precio devuelve más BTC de los que se entregaron."""
+    ref = estado.get("usdc_ref_btc", 0.0)
+    return estado["usdc"] / ref if ref > 1e-9 and estado["usdc"] > 1 else None
+
+
 def evaluar_mes(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict) -> list[Accion]:
     acciones: list[Accion] = []
     ap = cfg["aporte_mensual_usd"]
@@ -241,10 +248,25 @@ def evaluar_mes(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict) -
             acciones.append(Accion("recompra", "Recomprar un tercio de los USDC", usd=usd, btc=usd / precio_ejec, urgente=True,
                                    motivo=f"Zona de piso: MVRV {fm(ind.mvrv, 2)} debajo del umbral de recompra {fm(ind.recompra, 2)}."))
         elif ind.meses_halving >= r["red_seguridad_meses"]:
-            usd = estado["usdc"] * r["fraccion_red"]
-            acciones.append(Accion("recompra", "Recomprar un sexto de los USDC (red de seguridad)", usd=usd, btc=usd / precio_ejec,
-                                   motivo=f"Pasaron {ind.meses_halving:.0f} meses del halving sin llegar al piso esperado: "
-                                          "se recompra de a poco para no quedar afuera del próximo ciclo."))
+            ref = precio_referencia(estado) if r.get("red_con_tope", True) else None
+            k = r.get("proteccion_sobre_referencia", 1.25)
+            if ref is None or precio_ejec <= ref:
+                usd = estado["usdc"] * r["fraccion_red"]
+                acciones.append(Accion("recompra", "Recomprar un sexto de los USDC (red de seguridad)", usd=usd, btc=usd / precio_ejec,
+                                       motivo=f"Pasaron {ind.meses_halving:.0f} meses del halving sin llegar al piso esperado: "
+                                              "se recompra de a poco para no quedar afuera del próximo ciclo"
+                                              + (f" (precio debajo de tu referencia de venta, USD {fm(ref)})." if ref else ".")))
+            elif ind.media20 > ref * k:
+                usd = estado["usdc"] * r["fraccion_mensual"]
+                acciones.append(Accion("recompra", "Recompra de protección (1/3 de los USDC)", usd=usd, btc=usd / precio_ejec, urgente=True,
+                                       motivo=f"El precio (media de 20 días USD {fm(ind.media20)}) ya supera en más de {k - 1:.0%} "
+                                              f"tu precio de referencia de venta (USD {fm(ref)}): el techo no fue el techo. "
+                                              "Se recompra para cortar la pérdida antes de que crezca."))
+            else:
+                acciones.append(Accion("aviso", "Red de seguridad en espera",
+                                       motivo=f"Recomprar hoy (USD {fm(precio_ejec)}) sería más caro que tu precio de referencia "
+                                              f"de venta (USD {fm(ref)}): devolvería menos BTC de los que vendiste. Se espera a que "
+                                              f"baje de USD {fm(ref)}, o a que supere USD {fm(ref * k)} (protección)."))
     return acciones
 
 
@@ -289,8 +311,11 @@ def aplicar(acciones: list[Accion], estado: dict, aporte: float, fecha=None, ori
         elif a.tipo == "venta":
             estado["btc"] -= a.btc
             estado["usdc"] += a.usd
+            estado["usdc_ref_btc"] = estado.get("usdc_ref_btc", 0.0) + a.btc   # BTC que se entregaron por estos USDC
             estado["ventas_ciclo_actual"] = estado.get("ventas_ciclo_actual", 0) + 1
         elif a.tipo == "recompra":
+            if estado["usdc"] > 0:   # la referencia baja en la misma proporción que los USDC usados
+                estado["usdc_ref_btc"] = estado.get("usdc_ref_btc", 0.0) * max(0.0, 1 - a.usd / estado["usdc"])
             estado["btc"] += a.btc
             estado["usdc"] -= a.usd
         elif a.tipo == "adelanto":
@@ -298,6 +323,7 @@ def aplicar(acciones: list[Accion], estado: dict, aporte: float, fecha=None, ori
             estado["deuda_adelanto_usd"] += a.usd
         elif a.tipo == "guardar":
             estado["usdc"] += a.usd
+            estado["usdc_ref_btc"] = estado.get("usdc_ref_btc", 0.0) + a.btc     # BTC que no se compraron ese mes
             estado["aportado_usd"] += a.usd
             if fecha is not None:  # en el historial va sin BTC, pero con el precio de ese día
                 anotar(estado, fecha, a.tipo, a.usd, 0, origen, a.id, a.usd / a.btc if a.btc else 0)

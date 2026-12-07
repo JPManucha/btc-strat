@@ -71,7 +71,10 @@ def procesar(texto: str, estado: dict, aporte: float = 0.0) -> str:
             return f"Registrado {cmd[1:]}: {b} BTC por USD {u:,.0f}. Ahora tenés {estado['btc']:.6f} BTC y USD {estado['usdc']:,.0f} en USDC."
         if cmd == "/ajustar":
             campo = CAMPOS[p[1].lower()]
+            viejo = estado.get(campo, 0.0)
             estado[campo] = _num(p[2])
+            if campo == "usdc":   # la referencia de precio de los USDC se escala con el ajuste
+                estado["usdc_ref_btc"] = estado.get("usdc_ref_btc", 0.0) * (estado["usdc"] / viejo if viejo > 0 else 0.0)
             anotar(estado, dt.date.today(), "ajuste", 0, 0, f"{p[1].lower()} = {p[2]}")
             if campo == "btc":
                 estado["btc_maximo"] = max(estado["btc_maximo"], estado["btc"])

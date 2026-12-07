@@ -20,6 +20,15 @@ Desde la **primera venta del ciclo** (señal de que estamos en la zona cara), el
 
 En el historial 2016–2026 dejó entre +7% y +18% más BTC por ciclo que comprar todos los meses. Se apaga con `pausa_aporte.activa: false`.
 
+## Riesgos conocidos (pruebas de estrés)
+
+Se probaron 10 escenarios diseñados para romper las reglas (superciclo sin bear, bear corto, techo tardío/temprano, piso tardío, doble techo, lateral alto, blow-off, invierno cripto) con 11 caminos de volatilidad cada uno, desde hoy hasta 2034:
+
+- La estrategia le gana al DCA en 9 de 10 escenarios (mediana +14% a +68% en BTC).
+- **Superciclo** (suba sin bear después del techo): pierde contra el DCA (mediana −9%, peor −30%). Es el riesgo estructural de vender en el techo; ningún ajuste lo elimina sin bajar mucho el promedio.
+- La **red de seguridad** (mes 33) a veces recompra más caro de lo que vendió (11 de 110 caminos). Es el costo del seguro contra el superciclo: con `recompra.red_con_tope: true` no pasa nunca y el promedio mejora +0,8 pp, pero en el superciclo la pérdida sube a −15%.
+- No modelado: comisiones y spread, impuestos sobre ventas con ganancia, riesgo de contraparte de los USDC.
+
 ## Confirmador: Reserve Risk
 
 Junto a cada compra y recompra, la app muestra el **Reserve Risk** (BGeometrics, plan gratis, una consulta por día). En todos los pisos históricos quedó entre 0,0004 y 0,0007: si está debajo de `confirmadores.reserve_risk.umbral_piso` (0,0007) la compra queda **confirmada** ✅; si no, se marca ⚪. **No dispara ni frena nada**: la regla de MVRV manda. Se desactiva con `confirmadores.reserve_risk.activo: false`.
@@ -139,7 +148,7 @@ Se leen en la próxima revisión (cada hora, no es instantáneo).
 - `estrategia/pendientes.py` — confirmaciones, recordatorios y vencimientos.
 - `estrategia/panel.py` y `simulador.tpl.html` — el panel.
 - `panel.html` — el último panel generado.
-- `tests/` — 27 tests (18 unitarias, 9 de integración), incluida una reproducción histórica 2019–2026 que da los mismos BTC que el backtest.
+- `tests/` — 28 tests (19 unitarias, 9 de integración), incluida una reproducción histórica 2019–2026 que da los mismos BTC que el backtest.
 
 ### Pruebas
 
