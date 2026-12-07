@@ -17,6 +17,32 @@ from .reglas import Indicadores, condiciones_techo, epoca, halvings
 from .mensajes import fase
 
 TPL_SIM = Path(__file__).with_name("simulador.tpl.html")
+AYUDA = {
+    "Tenés": "BTC que tenés según lo que confirmaste. El núcleo es el 50% del máximo que llegaste a tener: esa parte nunca se vende.",
+    "Valor total": "BTC al precio de hoy + USDC guardados (de ventas o de la pausa de techo) − deuda de adelantos.",
+    "Pusiste": "Suma de todos tus aportes en dólares. El resultado compara el valor total contra lo que pusiste.",
+    "Vs. solo DCA": "Compara tus BTC (contando los USDC como si fueran BTC al precio de hoy) contra lo que tendrías si hubieras comprado todos los meses sin vender nunca.",
+    "BTC": "Precio actual de Bitcoin en dólares (CoinGecko). Las condiciones usan el cierre de ayer (Coin Metrics).",
+    "MVRV": "Precio ÷ precio realizado. El precio realizado (hoy USD {rp}) es el costo promedio al que se movió por última vez cada BTC: el 'costo de compra' del mercado. Debajo de 1 el mercado está en pérdida (zona de piso); muy arriba, en euforia (zona de techo).",
+    "venta": "Umbral de euforia de este ciclo, extrapolado de los techos de MVRV de ciclos anteriores (5,88 → 4,72 → 3,96 → …), con piso 1,5. Hoy equivale a BTC sobre USD {usd}. Solo se vende dentro de la ventana del halving y con las 4 condiciones.",
+    "recompra": "Umbral de piso de este ciclo, extrapolado de los pisos de MVRV anteriores. Hoy equivale a BTC bajo USD {usd}. Debajo, se recompra 1/3 de los USDC por mes.",
+    "fase": "En qué etapa del ciclo está la estrategia y qué hace en esta etapa.",
+    "ciclo": "Bitcoin repite un ciclo de unos 4 años entre halvings. Históricamente el techo llegó entre 10 y 24 meses después del halving: solo en esa ventana se vende.",
+    "condiciones": "Para vender 3% de los BTC (cada lunes) tienen que cumplirse las cuatro a la vez.",
+    "Ventana del halving": "Que estemos entre 10 y 24 meses después del último halving, cuando históricamente estuvieron los techos.",
+    "Euforia reciente": "Que el MVRV haya superado el umbral de venta en algún momento de los últimos 90 días.",
+    "Cerca del máximo": "Que el precio de ayer esté a menos de 25% del máximo de los últimos 6 meses: no se vende después de que ya cayó fuerte.",
+    "Giro de tendencia": "Que el precio de ayer esté debajo de su media de 20 días: espera a que la suba pierda fuerza para vender.",
+}
+
+
+def info(texto: str) -> str:
+    """Ícono ⓘ con tooltip (mouse: pasar por encima; dedo: tocar)."""
+    if not texto:
+        return ""
+    return f"<span class='i' tabindex='0' role='button' aria-label='{html.escape(texto)}' data-tip='{html.escape(texto)}'>i</span>"
+
+
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
 COL = {"guardar": "#f2a600", "compra": "#257de0", "venta": "#f47230", "recompra": "#00b894", "adelanto": "#6a4ce2", "pago": "#888888"}
 NOMBRE = {"guardar": "Guardado", "compra": "Compra", "venta": "Venta", "recompra": "Recompra", "adelanto": "Adelanto", "pago": "Pago",
@@ -101,7 +127,7 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     nuc = cfg["ventas"]["nucleo"] * estado["btc_maximo"]
 
     def tile(titulo, valor_, sub=""):
-        return (f"<div class='tile'><div class='tt'>{titulo}</div><div class='tv'>{valor_}</div>"
+        return (f"<div class='tile'><div class='tt'>{titulo}{info(AYUDA[titulo])}</div><div class='tv'>{valor_}</div>"
                 f"<div class='ts'>{sub}</div></div>")
 
     res = valor - aportado
@@ -119,7 +145,7 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     # ---- mercado
     a, b = cfg["ventas"]["meses_desde_halving"]
     conds = condiciones_techo(ind, cfg)
-    filas_c = "".join(f"<li>{'✅' if c.cumple else '❌'} <b>{e(c.nombre)}</b><br><span>{e(c.detalle)}</span></li>"
+    filas_c = "".join(f"<li>{'✅' if c.cumple else '❌'} <b>{e(c.nombre)}</b>{info(AYUDA.get(c.nombre, ''))}<br><span>{e(c.detalle)}</span></li>"
                       for c in conds)
     hacia_venta = ind.venta / ind.mvrv - 1
     hacia_recompra = ind.recompra / ind.mvrv - 1
@@ -144,14 +170,15 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
              f"<div class='win' style='left:{a / total:.1%};width:{(b - a) / total:.1%}' title='Ventana de venta'></div>"
              f"<div class='now' style='left:{pos:.1%}'><span>hoy</span></div></div>"
              f"<div class='barl'><span style='left:{(a + b) / 2 / total:.1%}'>ventana de venta (meses {a}–{b})</span></div></div>")
+    rp = precio / ind.mvrv if ind.mvrv else 0
     mercado = (f"<div class='card'><h2>Mercado hoy</h2>"
-               f"<div class='kv'><div><span>BTC</span><b>USD {fm(precio)}</b></div>"
-               f"<div><span>MVRV</span><b>{fm(ind.mvrv, 2)}</b></div>"
-               f"<div><span>Vende con MVRV ≥</span><b>{fm(ind.venta, 2)}</b></div>"
-               f"<div><span>Recompra con MVRV &lt;</span><b>{fm(ind.recompra, 2)}</b></div></div>"
-               f"<p class='fase'>{e(fase(ind, cfg, estado))}</p><p>{dist}</p>"
-               f"<h3>Ciclo de halving</h3>{barra}"
-               f"<h3>Condiciones de venta</h3><ul class='conds'>{filas_c}</ul></div>")
+               f"<div class='kv'><div><span>BTC{info(AYUDA['BTC'])}</span><b>USD {fm(precio)}</b></div>"
+               f"<div><span>MVRV{info(AYUDA['MVRV'].format(rp=fm(rp)))}</span><b>{fm(ind.mvrv, 2)}</b></div>"
+               f"<div><span>Vende con MVRV ≥{info(AYUDA['venta'].format(usd=fm(ind.venta * rp)))}</span><b>{fm(ind.venta, 2)}</b></div>"
+               f"<div><span>Recompra con MVRV &lt;{info(AYUDA['recompra'].format(usd=fm(ind.recompra * rp)))}</span><b>{fm(ind.recompra, 2)}</b></div></div>"
+               f"<p class='fase'>{e(fase(ind, cfg, estado))}{info(AYUDA['fase'])}</p><p>{dist}</p>"
+               f"<h3>Ciclo de halving{info(AYUDA['ciclo'])}</h3>{barra}"
+               f"<h3>Condiciones de venta{info(AYUDA['condiciones'])}</h3><ul class='conds'>{filas_c}</ul></div>")
 
     # ---- gráficos
     d2 = df[df.index >= pd.Timestamp(hoy) - pd.Timedelta(days=1830)].dropna()  # 5 años; se ven 2 por defecto
@@ -273,6 +300,10 @@ h2{{font-size:17px;margin:0 0 8px}}h3{{font-size:14px;margin:16px 0 6px}}
 .tb button.on{{background:#191919;border-color:#191919;color:#fff}}.tb .rs{{margin-left:auto}}
 .tb .ym{{display:inline-flex;gap:4px;margin-left:6px}}.tb input{{width:76px;border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:12px inherit}}
 .chart svg{{touch-action:pan-y;cursor:grab}}.chart svg:active{{cursor:grabbing}}.chart .eje{{cursor:ns-resize}}
+.i{{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;margin-left:5px;border-radius:50%;background:#e5e7eb;color:#555;font:700 10px/1 Georgia,serif;font-style:italic;cursor:help;position:relative;vertical-align:1px;text-transform:none;letter-spacing:0}}
+.i:hover,.i:focus{{background:#191919;color:#fff;outline:none}}.kv span.i{{display:inline-flex;font-size:10px;color:#555}}.kv span.i:hover,.kv span.i:focus{{color:#fff}}
+.i.izq::after{{left:-6px!important;transform:none!important}}.i.der::after{{left:auto!important;right:-6px;transform:none!important}}
+.i:hover::after,.i:focus::after{{content:attr(data-tip);position:absolute;z-index:30;left:50%;top:calc(100% + 8px);transform:translateX(-50%);width:max-content;max-width:min(300px,80vw);background:#111827;color:#fff;font:400 13px/1.4 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-style:normal;padding:8px 10px;border-radius:8px;white-space:normal;box-shadow:0 6px 20px rgba(0,0,0,.18);text-align:left}}
 .ayuda{{font-size:12px;color:var(--t2);margin:4px 0 0}}
 .tip{{position:absolute;pointer-events:none;background:#111827;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;white-space:nowrap;display:none;z-index:5}}
 table{{width:100%;border-collapse:collapse;font-size:14px}}td,th{{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}}
@@ -307,6 +338,7 @@ footer{{text-align:center;color:var(--t2);font-size:12px;margin:14px 0 24px}}
 </main>
 <script>
 const SIM={sim};
+document.querySelectorAll('.i').forEach(el=>{{const lado=()=>{{const r=el.getBoundingClientRect(),w=innerWidth;el.classList.toggle('izq',r.left<w*0.45);el.classList.toggle('der',r.left>=w*0.45)}};el.addEventListener('pointerenter',lado);el.addEventListener('focus',lado)}});
 const sim=document.getElementById('sim');
 function ajustar(){{try{{const d=sim.contentDocument;if(d&&d.body)sim.style.height=Math.max(600,d.documentElement.scrollHeight)+'px'}}catch(e){{}}}}
 sim.addEventListener('load',()=>{{ajustar();try{{new ResizeObserver(ajustar).observe(sim.contentDocument.body)}}catch(e){{setInterval(ajustar,1000)}}}});
