@@ -5,7 +5,7 @@
   "deuda_adelanto_usd": 0.0,
   "aportado_usd": 1000.0,
   "ultimo_mensual": "2026-12",
-  "ultima_semanal": "2026-W49",
+  "ultima_semanal": "2026-W50",
   "ultima_alerta_prestamo": "",
   "telegram_offset": 3485222,
   "epocas_cerradas": {},
@@ -13,12 +13,24 @@
   "mails_procesados": [
     "<CA+AeM6aN0bmGhOdjgLLqs+P1QZVSMCLZe9uM4O7YJfCAw9+KHw@mail.gmail.com>"
   ],
-  "ultima_revision": "2026-12-06",
+  "ultima_revision": "2026-12-07",
   "epoca_actual": "2024",
   "pausa": {
     "epoca": "2024"
   },
-  "pendientes": {},
+  "pendientes": {
+    "C261207": {
+      "tipo": "compra",
+      "titulo": "Compra mensual de BTC",
+      "usd": 1000.0,
+      "btc": 0.02149566862277251,
+      "motivo": "Todo el aporte va a BTC, siempre.",
+      "creada": "2026-12-07",
+      "vence": "2027-01-01",
+      "ultimo_aviso": "2026-12-07",
+      "avisos": 1
+    }
+  },
   "historial": [
     {
       "fecha": "2026-12-06",
