@@ -13,6 +13,11 @@ ventas:
   dias_euforia: 90            # el MVRV tocó el umbral en los últimos 90 días
   umbral_minimo: 1.5
 
+confirmadores:
+  reserve_risk:
+    activo: true              # se muestra junto a compras y recompras; no dispara ni frena nada
+    umbral_piso: 0.0007       # pisos históricos: 0,00063 (2015), 0,00068 (2018), 0,00070 (2020), 0,00041 (2022)
+
 pausa_aporte:
   activa: true                # desde la primera venta del ciclo, el aporte se guarda en USDC
                               # hasta la zona de recompra (o el mes de la red de seguridad)

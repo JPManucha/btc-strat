@@ -20,6 +20,10 @@ Desde la **primera venta del ciclo** (señal de que estamos en la zona cara), el
 
 En el historial 2016–2026 dejó entre +7% y +18% más BTC por ciclo que comprar todos los meses. Se apaga con `pausa_aporte.activa: false`.
 
+## Confirmador: Reserve Risk
+
+Junto a cada compra y recompra, la app muestra el **Reserve Risk** (BGeometrics, plan gratis, una consulta por día). En todos los pisos históricos quedó entre 0,0004 y 0,0007: si está debajo de `confirmadores.reserve_risk.umbral_piso` (0,0007) la compra queda **confirmada** ✅; si no, se marca ⚪. **No dispara ni frena nada**: la regla de MVRV manda. Se desactiva con `confirmadores.reserve_risk.activo: false`.
+
 ## Panel: resumen, gráficos y simulador
 
 En cada revisión la app arma `panel.html`, una página que se abre en el navegador (también en el celular) con dos pestañas:
@@ -135,7 +139,7 @@ Se leen en la próxima revisión (cada hora, no es instantáneo).
 - `estrategia/pendientes.py` — confirmaciones, recordatorios y vencimientos.
 - `estrategia/panel.py` y `simulador.tpl.html` — el panel.
 - `panel.html` — el último panel generado.
-- `tests/` — 26 tests (17 unitarias, 9 de integración), incluida una reproducción histórica 2019–2026 que da los mismos BTC que el backtest.
+- `tests/` — 27 tests (18 unitarias, 9 de integración), incluida una reproducción histórica 2019–2026 que da los mismos BTC que el backtest.
 
 ### Pruebas
 

@@ -155,6 +155,15 @@ def main(argv=None) -> int:
             ruta_estado.write_text(json.dumps(estado, indent=2, ensure_ascii=False), "utf-8")
         return 0
 
+    # Reserve Risk (confirmador de compras): una consulta por día, BGeometrics limita el plan gratis
+    rr = estado.get("reserve_risk") or {}
+    if not a.csv and rr.get("consultado") != ahora.date().isoformat():
+        try:
+            v, f = datos.reserve_risk()
+            estado["reserve_risk"] = {"valor": v, "fecha": f, "consultado": ahora.date().isoformat()}
+        except Exception as ex:  # noqa: BLE001 - es solo informativo
+            print("No pude leer el Reserve Risk:", ex, file=sys.stderr)
+
     # 2) datos
     desde = (pd.Timestamp(hoy) - pd.Timedelta(days=1500)).date()
     desde = min(desde, halvings(cfg)[max(0, epoca(pd.Timestamp(hoy), cfg) - 1)].date())

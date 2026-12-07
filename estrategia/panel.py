@@ -14,7 +14,7 @@ from pathlib import Path
 import pandas as pd
 
 from .reglas import Indicadores, condiciones_techo, epoca, halvings
-from .mensajes import fase
+from .mensajes import confirmador, fase
 
 TPL_SIM = Path(__file__).with_name("simulador.tpl.html")
 AYUDA = {
@@ -26,6 +26,7 @@ AYUDA = {
     "MVRV": "Precio ÷ precio realizado. El precio realizado (hoy USD {rp}) es el costo promedio al que se movió por última vez cada BTC: el 'costo de compra' del mercado. Debajo de 1 el mercado está en pérdida (zona de piso); muy arriba, en euforia (zona de techo).",
     "venta": "Umbral de euforia de este ciclo, extrapolado de los techos de MVRV de ciclos anteriores (5,88 → 4,72 → 3,96 → …), con piso 1,5. Hoy equivale a BTC sobre USD {usd}. Solo se vende dentro de la ventana del halving y con las 4 condiciones.",
     "recompra": "Umbral de piso de este ciclo, extrapolado de los pisos de MVRV anteriores. Hoy equivale a BTC bajo USD {usd}. Debajo, se recompra 1/3 de los USDC por mes.",
+    "rr": "Reserve Risk (BGeometrics): precio ÷ 'HODL Bank', la convicción acumulada de los holders de largo plazo. Cuando es muy bajo, el precio está barato frente a esa convicción. En todos los pisos quedó entre 0,0004 y 0,0007 (2015: 0,00063 · 2018: 0,00068 · 2020: 0,00070 · 2022: 0,00041). Debajo de {u} confirma una compra; no dispara ni frena nada, la regla de MVRV manda.",
     "fase": "En qué etapa del ciclo está la estrategia y qué hace en esta etapa.",
     "ciclo": "Bitcoin repite un ciclo de unos 4 años entre halvings. Históricamente el techo llegó entre 10 y 24 meses después del halving: solo en esa ventana se vende.",
     "condiciones": "Para vender 3% de los BTC (cada lunes) tienen que cumplirse las cuatro a la vez.",
@@ -171,11 +172,20 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
              f"<div class='now' style='left:{pos:.1%}'><span>hoy</span></div></div>"
              f"<div class='barl'><span style='left:{(a + b) / 2 / total:.1%}'>ventana de venta (meses {a}–{b})</span></div></div>")
     rp = precio / ind.mvrv if ind.mvrv else 0
+    conf = confirmador(estado, cfg)
+    rrd = estado.get("reserve_risk") or {}
+    u_rr = cfg.get("confirmadores", {}).get("reserve_risk", {}).get("umbral_piso", 0.0007)
+    tarjeta_rr = (f"<div class='rrc {'ok' if conf[1] else ''}'><span>Reserve Risk · confirmador de compras"
+                  f"{info(AYUDA['rr'].format(u=fm(u_rr, 4)))}</span><b>{fm(rrd['valor'], 5)}</b>"
+                  f"<em>{'✅ Confirma: zona de piso histórica' if conf[1] else '⚪ No confirma: fuera de la zona de piso'}"
+                  f"{' · dato del ' + rrd['fecha'][8:10] + '/' + rrd['fecha'][5:7] if rrd.get('fecha') else ''}</em></div>"
+                  if conf else "")
     mercado = (f"<div class='card'><h2>Mercado hoy</h2>"
                f"<div class='kv'><div><span>BTC{info(AYUDA['BTC'])}</span><b>USD {fm(precio)}</b></div>"
                f"<div><span>MVRV{info(AYUDA['MVRV'].format(rp=fm(rp)))}</span><b>{fm(ind.mvrv, 2)}</b></div>"
                f"<div><span>Vende con MVRV ≥{info(AYUDA['venta'].format(usd=fm(ind.venta * rp)))}</span><b>{fm(ind.venta, 2)}</b></div>"
-               f"<div><span>Recompra con MVRV &lt;{info(AYUDA['recompra'].format(usd=fm(ind.recompra * rp)))}</span><b>{fm(ind.recompra, 2)}</b></div></div>"
+               f"<div><span>Recompra con MVRV &lt;{info(AYUDA['recompra'].format(usd=fm(ind.recompra * rp)))}</span><b>{fm(ind.recompra, 2)}</b></div>"
+               + tarjeta_rr + "</div>"
                f"<p class='fase'>{e(fase(ind, cfg, estado))}{info(AYUDA['fase'])}</p><p>{dist}</p>"
                f"<h3>Ciclo de halving{info(AYUDA['ciclo'])}</h3>{barra}"
                f"<h3>Condiciones de venta{info(AYUDA['condiciones'])}</h3><ul class='conds'>{filas_c}</ul></div>")
@@ -281,6 +291,7 @@ nav button.on{{background:var(--s);color:var(--t)}}
 .g2>.card,.col>.card{{margin:0}}.solo{{margin-top:12px}}
 h2{{font-size:17px;margin:0 0 8px}}h3{{font-size:14px;margin:16px 0 6px}}
 .kv{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}.kv div{{background:#f9fafb;border-radius:8px;padding:8px 10px}}
+.rrc{{grid-column:1/-1}}.rrc.ok{{background:#e8f7f1!important}}.rrc em{{display:block;font-style:normal;font-size:13px;color:var(--t2)}}.rrc.ok em{{color:#00664f}}
 .kv span{{display:block;font-size:12px;color:var(--t2)}}.kv b{{font-size:18px;font-variant-numeric:tabular-nums}}
 .fase{{background:#fff7e6;color:#7a4b00;border-radius:8px;padding:8px 10px}}.mut{{color:var(--t2)}}
 .cl{{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--t2)}}.cl b{{color:var(--t)}}.cl .r{{text-align:right}}

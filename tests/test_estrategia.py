@@ -317,3 +317,19 @@ def test_cli_de_punta_a_punta(tmp_path, capsys):
     salida = capsys.readouterr().out
     assert r == 0 and "Vender 3% de tus BTC" in salida
     assert panel.exists() and "Pasos ejecutados" in panel.read_text("utf-8")
+
+
+def test_reserve_risk_confirma_compras_sin_cambiar_acciones():
+    c = cfg()
+    e = estado(btc=0.5, btc_maximo=0.5, ultima_semanal="2022-W27")
+    d = DF[DF.index < "2022-07-05"]
+    sin = [a.tipo for a in evaluar_mes(indicadores(d, pd.Timestamp("2022-07-05"), c, e), 20000, c, dict(e))]
+    e["reserve_risk"] = {"valor": 0.00045, "fecha": "2022-07-04", "consultado": "2022-07-05"}
+    con = evaluar_mes(indicadores(d, pd.Timestamp("2022-07-05"), c, e), 20000, c, e)
+    assert [a.tipo for a in con] == sin                      # no dispara ni frena nada
+    asunto, html_msg, texto = mensajes.armar("Aporte", con, indicadores(d, pd.Timestamp("2022-07-05"), c, e), 20000, e, c)
+    assert "Confirmador: ✅ Reserve Risk 0,00045" in texto
+    e["reserve_risk"]["valor"] = 0.002
+    assert "no confirma" in mensajes.confirmador(e, c)[0] and mensajes.confirmador(e, c)[1] is False
+    e.pop("reserve_risk")
+    assert mensajes.confirmador(e, c) is None
