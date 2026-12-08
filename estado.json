@@ -13,7 +13,7 @@
   "mails_procesados": [
     "<CA+AeM6aN0bmGhOdjgLLqs+P1QZVSMCLZe9uM4O7YJfCAw9+KHw@mail.gmail.com>"
   ],
-  "ultima_revision": "2026-12-07",
+  "ultima_revision": "2026-12-08",
   "epoca_actual": "2024",
   "pausa": {
     "epoca": "2024"
@@ -27,8 +27,8 @@
       "motivo": "Todo el aporte va a BTC, siempre.",
       "creada": "2026-12-07",
       "vence": "2027-01-01",
-      "ultimo_aviso": "2026-12-07",
-      "avisos": 1
+      "ultimo_aviso": "2026-12-08",
+      "avisos": 2
     }
   },
   "historial": [
@@ -46,40 +46,45 @@
   ],
   "salud": {
     "telegram": {
-      "ultimo_chequeo": "2026-12-08T05:41+00:00",
-      "ultimo_ok": "2026-12-08T05:41+00:00",
+      "ultimo_chequeo": "2026-12-08T18:30+00:00",
+      "ultimo_ok": "2026-12-08T18:30+00:00",
       "detalle": ""
     },
     "imap": {
-      "ultimo_chequeo": "2026-12-08T05:42+00:00",
-      "ultimo_ok": "2026-12-08T05:42+00:00",
+      "ultimo_chequeo": "2026-12-08T18:30+00:00",
+      "ultimo_ok": "2026-12-08T18:30+00:00",
       "detalle": ""
     },
     "bgeometrics": {
-      "ultimo_chequeo": "2026-12-07T16:17+00:00",
-      "ultimo_ok": "2026-12-07T16:17+00:00",
+      "ultimo_chequeo": "2026-12-08T18:30+00:00",
+      "ultimo_ok": "2026-12-08T18:30+00:00",
       "detalle": ""
     },
     "coinmetrics": {
-      "ultimo_chequeo": "2026-12-07T18:16+00:00",
-      "ultimo_ok": "2026-12-07T18:16+00:00",
+      "ultimo_chequeo": "2026-12-08T18:30+00:00",
+      "ultimo_ok": "2026-12-08T18:30+00:00",
       "detalle": ""
     },
     "datos_frescos": {
-      "ultimo_chequeo": "2026-12-07T18:16+00:00",
-      "ultimo_ok": "2026-12-07T18:16+00:00",
+      "ultimo_chequeo": "2026-12-08T18:30+00:00",
+      "ultimo_ok": "2026-12-08T18:30+00:00",
       "detalle": ""
     },
     "coingecko": {
-      "ultimo_chequeo": "2026-12-07T18:16+00:00",
-      "ultimo_ok": "2026-12-07T18:16+00:00",
+      "ultimo_chequeo": "2026-12-08T18:30+00:00",
+      "ultimo_ok": "2026-12-08T18:30+00:00",
+      "detalle": ""
+    },
+    "email": {
+      "ultimo_chequeo": "2026-12-08T18:30+00:00",
+      "ultimo_ok": "2026-12-08T18:30+00:00",
       "detalle": ""
     }
   },
   "reserve_risk": {
-    "valor": 0.0003417614,
-    "fecha": "2026-12-06",
-    "consultado": "2026-12-07"
+    "valor": 0.0003499298,
+    "fecha": "2026-12-07",
+    "consultado": "2026-12-08"
   },
   "ultima_epoca_revisada": "2024",
   "alertas_modelo": {},
