@@ -7,30 +7,19 @@
   "ultimo_mensual": "2026-12",
   "ultima_semanal": "2026-W50",
   "ultima_alerta_prestamo": "",
-  "telegram_offset": 3485222,
+  "telegram_offset": 3485224,
   "epocas_cerradas": {},
   "ventas_ciclo_actual": 0,
   "mails_procesados": [
-    "<CA+AeM6aN0bmGhOdjgLLqs+P1QZVSMCLZe9uM4O7YJfCAw9+KHw@mail.gmail.com>"
+    "<CA+AeM6aN0bmGhOdjgLLqs+P1QZVSMCLZe9uM4O7YJfCAw9+KHw@mail.gmail.com>",
+    "<CA+AeM6aoeUwVCLm90QBOu5Bf=CrZR=J1BSBXcJkKuO=CW-Sr1w@mail.gmail.com>"
   ],
-  "ultima_revision": "2026-12-08",
+  "ultima_revision": "2026-12-09",
   "epoca_actual": "2024",
   "pausa": {
     "epoca": "2024"
   },
-  "pendientes": {
-    "C261207": {
-      "tipo": "compra",
-      "titulo": "Compra mensual de BTC",
-      "usd": 1000.0,
-      "btc": 0.02149566862277251,
-      "motivo": "Todo el aporte va a BTC, siempre.",
-      "creada": "2026-12-07",
-      "vence": "2027-01-01",
-      "ultimo_aviso": "2026-12-08",
-      "avisos": 2
-    }
-  },
+  "pendientes": {},
   "historial": [
     {
       "fecha": "2026-12-06",
@@ -46,33 +35,33 @@
   ],
   "salud": {
     "telegram": {
-      "ultimo_chequeo": "2026-12-08T18:30+00:00",
-      "ultimo_ok": "2026-12-08T18:30+00:00",
+      "ultimo_chequeo": "2026-12-09T04:07+00:00",
+      "ultimo_ok": "2026-12-09T04:07+00:00",
       "detalle": ""
     },
     "imap": {
-      "ultimo_chequeo": "2026-12-08T18:30+00:00",
-      "ultimo_ok": "2026-12-08T18:30+00:00",
+      "ultimo_chequeo": "2026-12-09T04:07+00:00",
+      "ultimo_ok": "2026-12-09T04:07+00:00",
       "detalle": ""
     },
     "bgeometrics": {
-      "ultimo_chequeo": "2026-12-08T18:30+00:00",
-      "ultimo_ok": "2026-12-08T18:30+00:00",
+      "ultimo_chequeo": "2026-12-09T04:07+00:00",
+      "ultimo_ok": "2026-12-09T04:07+00:00",
       "detalle": ""
     },
     "coinmetrics": {
-      "ultimo_chequeo": "2026-12-08T18:30+00:00",
-      "ultimo_ok": "2026-12-08T18:30+00:00",
+      "ultimo_chequeo": "2026-12-09T04:07+00:00",
+      "ultimo_ok": "2026-12-09T04:07+00:00",
       "detalle": ""
     },
     "datos_frescos": {
-      "ultimo_chequeo": "2026-12-08T18:30+00:00",
-      "ultimo_ok": "2026-12-08T18:30+00:00",
+      "ultimo_chequeo": "2026-12-09T04:07+00:00",
+      "ultimo_ok": "2026-12-09T04:07+00:00",
       "detalle": ""
     },
     "coingecko": {
-      "ultimo_chequeo": "2026-12-08T18:30+00:00",
-      "ultimo_ok": "2026-12-08T18:30+00:00",
+      "ultimo_chequeo": "2026-12-09T04:07+00:00",
+      "ultimo_ok": "2026-12-09T04:07+00:00",
       "detalle": ""
     },
     "email": {
@@ -82,9 +71,9 @@
     }
   },
   "reserve_risk": {
-    "valor": 0.0003499298,
-    "fecha": "2026-12-07",
-    "consultado": "2026-12-08"
+    "valor": 0.0003499908,
+    "fecha": "2026-12-08",
+    "consultado": "2026-12-09"
   },
   "ultima_epoca_revisada": "2024",
   "alertas_modelo": {},
