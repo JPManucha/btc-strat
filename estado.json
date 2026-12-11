@@ -14,7 +14,7 @@
     "<CA+AeM6aN0bmGhOdjgLLqs+P1QZVSMCLZe9uM4O7YJfCAw9+KHw@mail.gmail.com>",
     "<CA+AeM6aoeUwVCLm90QBOu5Bf=CrZR=J1BSBXcJkKuO=CW-Sr1w@mail.gmail.com>"
   ],
-  "ultima_revision": "2026-12-10",
+  "ultima_revision": "2026-12-11",
   "epoca_actual": "2024",
   "pausa": {
     "epoca": "2024"
@@ -35,33 +35,33 @@
   ],
   "salud": {
     "telegram": {
-      "ultimo_chequeo": "2026-12-11T01:35+00:00",
-      "ultimo_ok": "2026-12-11T01:35+00:00",
+      "ultimo_chequeo": "2026-12-11T18:13+00:00",
+      "ultimo_ok": "2026-12-11T18:13+00:00",
       "detalle": ""
     },
     "imap": {
-      "ultimo_chequeo": "2026-12-11T01:35+00:00",
-      "ultimo_ok": "2026-12-11T01:35+00:00",
+      "ultimo_chequeo": "2026-12-11T18:13+00:00",
+      "ultimo_ok": "2026-12-11T18:13+00:00",
       "detalle": ""
     },
     "bgeometrics": {
-      "ultimo_chequeo": "2026-12-11T01:35+00:00",
-      "ultimo_ok": "2026-12-11T01:35+00:00",
+      "ultimo_chequeo": "2026-12-11T18:13+00:00",
+      "ultimo_ok": "2026-12-11T18:13+00:00",
       "detalle": ""
     },
     "coinmetrics": {
-      "ultimo_chequeo": "2026-12-11T01:35+00:00",
-      "ultimo_ok": "2026-12-11T01:35+00:00",
+      "ultimo_chequeo": "2026-12-11T18:13+00:00",
+      "ultimo_ok": "2026-12-11T18:13+00:00",
       "detalle": ""
     },
     "datos_frescos": {
-      "ultimo_chequeo": "2026-12-11T01:35+00:00",
-      "ultimo_ok": "2026-12-11T01:35+00:00",
+      "ultimo_chequeo": "2026-12-11T18:13+00:00",
+      "ultimo_ok": "2026-12-11T18:13+00:00",
       "detalle": ""
     },
     "coingecko": {
-      "ultimo_chequeo": "2026-12-11T01:35+00:00",
-      "ultimo_ok": "2026-12-11T01:35+00:00",
+      "ultimo_chequeo": "2026-12-11T18:13+00:00",
+      "ultimo_ok": "2026-12-11T18:13+00:00",
       "detalle": ""
     },
     "email": {
@@ -71,9 +71,9 @@
     }
   },
   "reserve_risk": {
-    "valor": 0.0003710353,
-    "fecha": "2026-12-09",
-    "consultado": "2026-12-10"
+    "valor": 0.0003459333,
+    "fecha": "2026-12-10",
+    "consultado": "2026-12-11"
   },
   "ultima_epoca_revisada": "2024",
   "alertas_modelo": {},
