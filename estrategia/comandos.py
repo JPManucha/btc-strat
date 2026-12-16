@@ -13,6 +13,7 @@ AYUDA = (
     "/hecho V250310 — confirmar una acción tal cual se recomendó\n"
     "/hecho V250310 1450 0.018 — confirmarla con otro monto (USD, BTC)\n"
     "/no V250310 — no la hiciste: deja de recordarla\n"
+    "/calendario si · /calendario no — prender o apagar las ventas al doble cerca del día 500 del halving\n"
     "/tope si · /tope no — prender o apagar el tope de la red de seguridad (/tope para ver cómo está)\n"
     "/revisado superciclo-2024 — ya revisaste una alerta del modelo: deja de recordarla\n"
     "/panel — te mando el panel (resumen, gráficos y simulador)\n"
@@ -64,6 +65,11 @@ def procesar(texto: str, estado: dict, aporte: float = 0.0, cfg: dict | None = N
             if op not in (None, "si", "sí", "no"):
                 raise ValueError
             return ajustes.cambiar_tope(estado, None if op is None else op != "no", cfg or {})
+        if cmd == "/calendario":
+            op = p[1].lower() if len(p) > 1 else None
+            if op not in (None, "si", "sí", "no"):
+                raise ValueError
+            return ajustes.cambiar_calendario(estado, None if op is None else op != "no", cfg or {})
         if cmd == "/revisado":
             return revision.marcar_revisada(estado, p[1] if len(p) > 1 else None)
         if cmd == "/hecho":

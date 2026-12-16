@@ -120,6 +120,18 @@ def evaluar(df: pd.DataFrame, ind: Indicadores, estado: dict, cfg: dict, hoy: dt
                            f"Del {df.index[-2]:%d/%m} al {df.index[-1]:%d/%m} el precio pasó de {fm(p0)} a {fm(p1)} y el "
                            f"MVRV de {fm(v0, 2)} a {fm(v1, 2)}. Puede ser un error del proveedor: verificá antes de operar."))
 
+    # 7) el ciclo se salió de fecha: el calendario de ventas apuesta a que el techo cae cerca del día 500
+    if cfg["ventas"].get("calendario"):
+        from .ciclo import hitos
+        for nombre, detalle, ok in hitos(df, pd.Timestamp(hoy) + pd.Timedelta(days=1), cfg):
+            if ok is False:
+                nuevas.append((f"fuera_de_fecha-{tag}-{nombre.lower()}", "El ciclo se salió de fecha",
+                               f"{nombre} del ciclo: {detalle}. El calendario de ventas vende al doble entre los días "
+                               f"{cfg['ventas']['calendario']['desde']} y {cfg['ventas']['calendario']['hasta']} del "
+                               "halving porque los techos cayeron cerca del día 535. Si el ciclo se corrió, ese calendario "
+                               "puede vender fuerte en el momento equivocado: conviene apagarlo (/calendario no). "
+                               "El resto de la estrategia (MVRV, núcleo, recompras) sigue igual."))
+
     avisadas = estado.setdefault("alertas_modelo", {})
     salida = []
     for clave, titulo, texto in nuevas:
@@ -227,6 +239,11 @@ def mensaje(clave: str, r: dict, buzon: str | None = None, recordatorio: bool = 
         url = f"mailto:{buzon}?subject={quote(f'[BTC] REVISADO {clave}')}&body={quote('Ya lo revisé.')}"
         boton_mail = (f"<p><a href='{url}' style='display:inline-block;background:#00b894;color:#fff;padding:10px 16px;"
                       "border-radius:8px;text-decoration:none;font-weight:bold'>✅ Ya lo revisé</a></p>")
+        if clave.startswith("fuera_de_fecha"):
+            u2 = f"mailto:{buzon}?subject={quote('[BTC] CALENDARIO NO')}&body={quote('Apagar el calendario de ventas.')}"
+            boton_mail = (f"<p><a href='{u2}' style='display:inline-block;background:#c2410c;color:#fff;padding:10px 16px;"
+                          "border-radius:8px;text-decoration:none;font-weight:bold;margin-right:8px'>📅 Apagar calendario</a></p>"
+                          + boton_mail)
     html_mail = (
         "<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:16px'>"
         f"<h2 style='margin:0 0 8px'>{'🔔 Recordatorio: revisión pendiente' if recordatorio else '🧭 Revisión del modelo'}</h2>"
@@ -236,4 +253,6 @@ def mensaje(clave: str, r: dict, buzon: str | None = None, recordatorio: bool = 
         f"{boton_mail}<p style='color:#888;font-size:12px'>Te lo recuerdo hasta que lo marques como revisado. "
         "Esta alerta no cambia ninguna regla: avisa que un supuesto puede estar fallando.</p></div>")
     botones = [[{"text": "✅ Ya lo revisé", "callback_data": f"rev:{clave}"[:64]}]]
+    if clave.startswith("fuera_de_fecha"):
+        botones[0].insert(0, {"text": "📅 Apagar calendario", "callback_data": "cal:no"})
     return asunto, html_tg, txt, html_mail, botones

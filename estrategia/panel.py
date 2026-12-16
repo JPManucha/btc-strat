@@ -16,7 +16,7 @@ import pandas as pd
 from .reglas import (Indicadores, condiciones_compra, condiciones_techo, epoca, escala_recompra, escala_venta, halvings,
                      texto_recompra, texto_venta)
 from .mensajes import confirmador, fase
-from . import panel_prestamo, salud
+from . import ciclo, panel_prestamo, salud
 
 TPL_SIM = Path(__file__).with_name("simulador.tpl.html")
 AYUDA = {
@@ -31,6 +31,7 @@ AYUDA = {
     "rr": "Reserve Risk (BGeometrics): precio ÷ 'HODL Bank', la convicción acumulada de los holders de largo plazo. Cuando es muy bajo, el precio está barato frente a esa convicción. En todos los pisos quedó entre 0,0004 y 0,0007 (2015: 0,00063 · 2018: 0,00068 · 2020: 0,00070 · 2022: 0,00041). Debajo de {u} confirma una compra; no dispara ni frena nada, la regla de MVRV manda.",
     "salud": "Health check: cada corrida registra si respondieron los proveedores (Coin Metrics, CoinGecko, BGeometrics) y los canales (Telegram, mail). Si uno falla más que su tolerancia, te llega un aviso por el otro canal, y otro cuando se recupera.",
     "fase": "En qué etapa del ciclo está la estrategia y qué hace en esta etapa.",
+    "reloj": "Para saber si darle peso al calendario: los techos de 2017, 2021 y 2025 cayeron 525–546 días después del halving y los pisos 513–542 días antes del siguiente. Si el último techo o piso cayó lejos de esas fechas, el ciclo se corrió y conviene apagar el calendario (/calendario no). Se sabe con certeza 60 días después de que pasa.",
     "ciclo": "Bitcoin repite un ciclo de unos 4 años entre halvings. Históricamente el techo llegó entre 10 y 24 meses después del halving: solo en esa ventana se vende.",
     "condiciones": "Para vender (cada lunes) tienen que cumplirse las cuatro a la vez. {venta}.",
     "condiciones_compra": "La compra mensual corre siempre, salvo en la pausa de techo. La recompra con los USDC se hace si tenés USDC y estás en zona de piso, o desde el mes de la red de seguridad. {recompra}.",
@@ -180,12 +181,31 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     falta = max(0.0, total - pasado)
     fmes = lambda d: f"{MESES[d.month - 1]} {d.year}"
     pos = min(1, max(0, pasado / total))
+    cal = cfg["ventas"].get("calendario")
+    cal_a, cal_b = ((cal["desde"] / 30.44, cal["hasta"] / 30.44) if cal else (0, 0))
     barra = (f"<div class='ciclo'><div class='cl'><span><b>Halving {fmes(h0)}</b><br>hace {fm(pasado, 1)} meses</span>"
              f"<span class='r'><b>Próximo halving ≈ {fmes(h1)}</b><br>faltan {fm(falta, 1)} meses</span></div>"
              f"<div class='bar'><div class='done' style='width:{pos:.1%}'></div>"
              f"<div class='win' style='left:{a / total:.1%};width:{(b - a) / total:.1%}' title='Ventana de venta'></div>"
-             f"<div class='now' style='left:{pos:.1%}'><span class='{'a0' if pos < .08 else 'a1' if pos > .92 else ''}'>hoy</span></div></div>"
+             + (f"<div class='calw' style='left:{cal_a / total:.1%};width:{(cal_b - cal_a) / total:.1%}' title='Calendario: ventas al doble'></div>" if cal else "")
+             + f"<div class='now' style='left:{pos:.1%}'><span class='{'a0' if pos < .08 else 'a1' if pos > .92 else ''}'>hoy</span></div></div>"
              f"<div class='barl'><span style='left:{(a + b) / 2 / total:.1%}'>ventana de venta (meses {a}–{b})</span></div></div>")
+    # ---- reloj del ciclo: ¿viene en fecha?
+    hits = ciclo.hitos(df, pd.Timestamp(hoy) + pd.Timedelta(days=1), cfg)
+    icono = lambda ok: "⏳" if ok is None else "✅" if ok else "⚠️"
+    filas_h = "".join(f"<li>{icono(ok)} <b>{e(n)}</b><br><span>{e(d)}</span></li>" for n, d, ok in hits)
+    if cal:
+        dia0 = lambda h_: (h_ + pd.Timedelta(days=cal["desde"]), h_ + pd.Timedelta(days=cal["hasta"]))
+        prox_v = next((dia0(x) for x in hv if dia0(x)[1] >= pd.Timestamp(hoy)), None)
+        fd = lambda d: f"{d.day} {MESES[d.month - 1].lower()} {d.year}"
+        pesa = ind.calendario_ok
+        cal_txt = (f"Activo: ventas al {cal.get('multiplicador', 2):g}× entre los días {cal['desde']} y {cal['hasta']} del halving"
+                   + (f" (próxima vez: {fd(prox_v[0])} – {fd(prox_v[1])})" if prox_v else "")
+                   + ("" if pesa else ". En pausa: el piso previo no cayó en fecha") + ". /calendario no para apagarlo.")
+    else:
+        cal_txt = "Apagado. /calendario si para prenderlo."
+    filas_h += f"<li>📅 <b>Calendario de ventas</b><br><span>{e(cal_txt)}</span></li>"
+    reloj_html = f"<h3>¿El ciclo viene en fecha?{info(AYUDA['reloj'])}</h3><ul class='conds'>{filas_h}</ul>"
     rp = precio / ind.mvrv if ind.mvrv else 0
     conf = confirmador(estado, cfg)
     rrd = estado.get("reserve_risk") or {}
@@ -202,7 +222,7 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
                f"<div><span>Recompra: MVRV &lt;{info(AYUDA['recompra'].format(usd=fm(ind.recompra * rp)))}</span><b>{fm(ind.recompra, 2)}</b></div>"
                + tarjeta_rr + "</div>"
                f"<p class='fase'>{e(fase(ind, cfg, estado))}{info(AYUDA['fase'])}</p><p>{dist}</p>"
-               f"<h3>Ciclo de halving{info(AYUDA['ciclo'])}</h3>{barra}"
+               f"<h3>Ciclo de halving{info(AYUDA['ciclo'])}</h3>{barra}{reloj_html}"
                f"<h3>Condiciones de venta{info(AYUDA['condiciones'].format(venta=texto_venta(cfg).capitalize()))}</h3><ul class='conds'>{filas_c}</ul>"
                f"<h3>Condiciones de compra y recompra{info(AYUDA['condiciones_compra'].format(recompra=texto_recompra(cfg).capitalize()))}</h3><ul class='conds'>{filas_k}</ul></div>")
 
@@ -343,7 +363,7 @@ h2{{font-size:17px;margin:0 0 8px}}h3{{font-size:14px;margin:16px 0 6px}}
 .cl{{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--t2)}}.cl b{{color:var(--t)}}.cl .r{{text-align:right}}
 .bar{{position:relative;height:12px;background:#e5e7eb;border-radius:6px;margin:28px 0 4px}}
 .done{{position:absolute;left:0;top:0;bottom:0;background:#cfd8e3;border-radius:6px}}
-.win{{position:absolute;top:0;bottom:0;background:rgba(244,114,48,.35);border-radius:4px}}
+.win{{position:absolute;top:0;bottom:0;background:rgba(244,114,48,.35);border-radius:4px}}.calw{{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,rgba(194,65,12,.55) 0 3px,transparent 3px 6px);border-radius:4px}}
 .now{{position:absolute;top:-5px;width:4px;height:22px;margin-left:-2px;background:#191919;border-radius:2px}}
 .now span{{position:absolute;top:-19px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:700;background:#191919;color:#fff;padding:1px 6px;border-radius:4px;line-height:14px;white-space:nowrap}}.now span.a0{{left:-2px;transform:none}}.now span.a1{{left:auto;right:-2px;transform:none}}
 .barl{{position:relative;height:16px;font-size:11px;color:var(--sell)}}.barl span{{position:absolute;transform:translateX(-50%);white-space:nowrap}}
