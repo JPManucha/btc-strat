@@ -249,13 +249,24 @@ def evaluar_semana(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict
     if all(c.cumple for c in cond):
         piso_nucleo = cfg["ventas"]["nucleo"] * estado["btc_maximo"]
         pct = porcentaje_venta(ind, cfg, estado)
+        por_que = ""
+        if cfg["ventas"].get("escala") == "creciente":
+            n = estado.get("ventas_ciclo_actual", 0) + 1
+            por_que = f" Venta n.º {n} del ciclo: la regla creciente vende {pct:.0%} esta semana."
         cal = cfg["ventas"].get("calendario")
-        if cal and ind.calendario_ok and cal["desde"] <= ind.meses_halving * DIAS_MES <= cal["hasta"]:
+        dia = round(ind.meses_halving * DIAS_MES)
+        if cal and ind.calendario_ok and cal["desde"] <= dia <= cal["hasta"]:
+            base_pct = pct
             pct = min(cal.get("tope", 0.12), pct * cal.get("multiplicador", 2))   # cerca del día +500: más fuerte
+            por_que += (f" Calendario: día {dia} del halving (ventana {cal['desde']}–{cal['hasta']}), se vende al "
+                        f"{cal.get('multiplicador', 2):g}×: {base_pct:.0%} → {pct:.0%}.")
         btc = min(pct * estado["btc"], max(0.0, estado["btc"] - piso_nucleo))
         if btc > 0:
+            if btc < pct * estado["btc"] - 1e-12:
+                por_que += " Se vende menos porque se llega al núcleo que nunca se vende."
             acciones.append(Accion("venta", f"Vender {pct:.0%} de tus BTC", usd=btc * precio_ejec, btc=btc,
-                                   motivo="Zona de techo: euforia reciente, cerca del máximo y la suba se está dando vuelta.",
+                                   motivo="Zona de techo: euforia reciente, cerca del máximo y la suba se está dando vuelta."
+                                          + por_que,
                                    condiciones=cond, urgente=True))
         elif estado["btc"] <= 0:
             acciones.append(Accion("aviso", "Zona de techo, pero no tenés BTC registrados",
