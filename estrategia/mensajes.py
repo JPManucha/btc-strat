@@ -113,13 +113,18 @@ def armar(titulo: str, acciones: list[Accion], ind: Indicadores, precio: float, 
 
 
 # ---------------------------------------------------------------- mail con diseño
-COLOR = {"guardar": "#7c3aed", "venta": "#c0392b", "compra": "#1f6feb", "recompra": "#1f6feb", "adelanto": "#2e8b57",
-         "pago": "#6b7280", "aviso": "#b7791f"}
+# mismos colores que el panel (design system btc-strat): texto/botón ≥ 4,5:1 sobre blanco, y un fondo suave
+COLOR = {"guardar": "#9a5b00", "venta": "#b8470f", "compra": "#1d6bc2", "recompra": "#00745c", "adelanto": "#5b3fd1",
+         "pago": "#555555", "aviso": "#555555"}
+FONDO = {"guardar": "#fff6e0", "venta": "#fff1e8", "compra": "#eaf2fc", "recompra": "#e8f7f1", "adelanto": "#f0edfc",
+         "pago": "#f3f4f6", "aviso": "#f3f4f6"}
+ETIQUETA = {"guardar": "Guardar en USDC", "venta": "Venta · zona de techo", "compra": "Compra mensual",
+            "recompra": "Recompra · zona de piso", "adelanto": "Préstamo · adelanto", "pago": "Préstamo · pago", "aviso": "Aviso"}
 
 
-def _boton(texto: str, href: str, fondo: str, color: str = "#fff") -> str:
-    return (f"<a href='{href}' style='display:inline-block;background:{fondo};color:{color};text-decoration:none;"
-            f"padding:10px 14px;border-radius:8px;font-size:14px;font-weight:bold;margin:4px 6px 4px 0'>{texto}</a>")
+def _boton(texto: str, href: str, fondo: str, color: str = "#fff", borde: str = "") -> str:
+    return (f"<a href='{href}' style='display:block;background:{fondo};color:{color};text-decoration:none;text-align:center;"
+            f"padding:14px 10px;border-radius:8px;font-size:16px;font-weight:bold;{('border:1px solid ' + borde + ';') if borde else ''}'>{texto}</a>")
 
 
 def botones_mail(a: Accion, buzon: str) -> str:
@@ -131,10 +136,11 @@ def botones_mail(a: Accion, buzon: str) -> str:
                   "Cambiá los números por lo que hiciste realmente y enviá:\n"
                   f"usd={a.usd:.2f}\nbtc={a.btc:.8f}\n")
     no = mailto(f"[BTC] NO {a.id}", "No lo hice.")
-    return ("<div style='margin-top:14px;padding-top:12px;border-top:1px solid #eee'>"
-            + _boton("✅ Lo hice", ok, "#16a34a") + _boton("✏️ Otro monto", otro, "#e5e7eb", "#111")
-            + _boton("✖️ No lo hice", no, "#e5e7eb", "#111")
-            + "<div style='font-size:12px;color:#888;margin-top:4px'>Cada botón abre un mail ya escrito: solo tocá Enviar.</div></div>")
+    return ("<div style='margin-top:18px'>" + _boton("Lo hice", ok, "#00745c")
+            + "<table role='presentation' style='width:100%;border-collapse:separate;border-spacing:0;margin-top:10px'><tr>"
+            + f"<td style='width:50%;padding-right:5px'>{_boton('Otro monto', otro, '#ffffff', '#191919', '#d1d5db')}</td>"
+            + f"<td style='width:50%;padding-left:5px'>{_boton('No lo hice', no, '#ffffff', '#191919', '#d1d5db')}</td></tr></table>"
+            + "<div style='font-size:13px;color:#666;margin-top:10px'>Cada botón abre un mail ya escrito hacia la app: solo tocá Enviar.</div></div>")
 
 
 def email(titulo: str, acciones: list[Accion], ind: Indicadores, precio: float, estado: dict, cfg: dict,
@@ -144,36 +150,40 @@ def email(titulo: str, acciones: list[Accion], ind: Indicadores, precio: float, 
     tarjetas = []
     conf = confirmador(estado, cfg)
     for a in acciones:
-        c = COLOR.get(a.tipo, "#6b7280")
+        c, f = COLOR.get(a.tipo, "#555555"), FONDO.get(a.tipo, "#f3f4f6")
         conds = "".join(
-            f"<tr><td style='padding:6px 8px;font-size:18px;vertical-align:top'>{'✅' if x.cumple else '❌'}</td>"
-            f"<td style='padding:6px 0;font-size:14px;color:#333'><b>{e(x.nombre)}</b><br>"
+            f"<tr><td style='padding:9px 0;width:26px;border-top:1px solid #eef0f3;color:{'#00745c' if x.cumple else '#9ca3af'};"
+            f"font-weight:bold;font-size:15px;vertical-align:top'>{'✓' if x.cumple else '○'}</td>"
+            f"<td style='padding:9px 0;border-top:1px solid #eef0f3;font-size:14px;color:#191919'><b>{e(x.nombre)}</b><br>"
             f"<span style='color:#666'>{e(x.detalle)}</span></td></tr>" for x in a.condiciones)
-        monto = (f"<div style='font-size:26px;font-weight:bold;color:{c};margin:8px 0 2px'>{usd(a.usd)}</div>"
-                 + (f"<div style='color:#555;font-size:14px'>≈ {btc(a.btc)}</div>" if a.btc and a.tipo != "guardar" else "")) if a.usd else ""
+        monto = ((f"<div style='font-size:17px;color:#191919;margin:4px 0 0'><b>{usd(a.usd)}</b>"
+                  + (f" ≈ {btc(a.btc)}" if a.btc and a.tipo != "guardar" else "") + f" a {usd(precio)}</div>") if a.usd else "")
         tarjetas.append(
-            f"<div style='border:1px solid #e5e7eb;border-left:6px solid {c};border-radius:10px;padding:16px 18px;margin:0 0 16px;background:#fff'>"
-            f"<div style='font-size:12px;letter-spacing:1px;text-transform:uppercase;color:{c};font-weight:bold'>{e(a.tipo)}</div>"
-            f"<div style='font-size:20px;font-weight:bold;color:#111;margin-top:4px'>{e(a.titulo)}</div>{monto}"
-            + (f"<p style='font-size:15px;color:#333;margin:12px 0 6px'><b>Por qué:</b> {e(a.motivo)}</p>" if a.motivo else "")
-            + (f"<table style='border-collapse:collapse;margin-top:4px'>{conds}</table>" if conds else "")
-            + (f"<div style='margin-top:8px;padding:8px 10px;border-radius:8px;font-size:13px;"
-               f"background:{'#e8f7f1' if conf[1] else '#f3f4f6'};color:{'#00664f' if conf[1] else '#555'}'>"
-               f"🔎 <b>Confirmador:</b> {e(conf[0])}</div>" if conf and a.tipo in ('compra', 'recompra') else "")
+            "<div style='padding:24px 24px 8px'>"
+            f"<span style='display:inline-block;font-size:12px;font-weight:bold;letter-spacing:.5px;text-transform:uppercase;"
+            f"color:{c};background:{f};border-radius:6px;padding:4px 8px'>{e(ETIQUETA.get(a.tipo, a.tipo))}</span>"
+            f"<div style='font-size:24px;line-height:1.25;font-weight:bold;color:#191919;margin:12px 0 0'>{e(a.titulo)}</div>{monto}"
+            + (f"<div style='margin:18px 0 0;background:#f9fafb;border-radius:8px;padding:14px 16px;font-size:15px;line-height:1.55;"
+               f"color:#191919'><b>Por qué:</b> {e(a.motivo)}</div>" if a.motivo else "")
             + (botones_mail(a, buzon) if a.id and buzon else "")
+            + (f"<div style='margin:22px 0 6px;font-size:15px;font-weight:bold;color:#191919'>Las condiciones de hoy</div>"
+               f"<table role='presentation' style='width:100%;border-collapse:collapse'>{conds}</table>" if conds else "")
+            + (f"<div style='margin-top:12px;padding:10px 12px;border-radius:8px;font-size:13px;"
+               f"background:{'#e8f7f1' if conf[1] else '#f3f4f6'};color:{'#00664f' if conf[1] else '#555'}'>"
+               f"<b>Confirmador:</b> {e(conf[0])}</div>" if conf and a.tipo in ('compra', 'recompra') else "")
             + "</div>")
     if not tarjetas:
-        tarjetas = ["<div style='padding:16px;background:#fff;border-radius:10px;border:1px solid #e5e7eb'>Sin operaciones esta vez.</div>"]
+        tarjetas = ["<div style='padding:24px;font-size:15px;color:#444'>Sin operaciones esta vez.</div>"]
     a_, b_ = cfg["ventas"]["meses_desde_halving"]
     nuc = cfg["ventas"]["nucleo"] * estado["btc_maximo"]
-    fila = lambda k, v: (f"<tr><td style='padding:5px 0;color:#666;font-size:14px'>{k}</td>"
-                         f"<td style='padding:5px 0;text-align:right;font-size:14px;color:#111'><b>{v}</b></td></tr>")
+    fila = lambda k, v: (f"<tr><td style='padding:6px 0;color:#666;font-size:14px;border-top:1px solid #eef0f3'>{k}</td>"
+                         f"<td style='padding:6px 0;text-align:right;font-size:14px;color:#191919;border-top:1px solid #eef0f3'><b>{v}</b></td></tr>")
     datos = "".join([
         fila("BTC ahora", usd(precio)),
         fila(f"MVRV (dato del {ind.fecha_dato:%d/%m})", _n(ind.mvrv, 2)),
         fila("Vende con MVRV ≥", _n(ind.venta, 2)),
         fila("Recompra con MVRV &lt;", _n(ind.recompra, 2)),
-        *([fila("Reserve Risk (confirmador)", ("✅ " if conf[1] else "⚪ ") + _n(estado["reserve_risk"]["valor"], 5))] if conf else []),
+        *([fila("Reserve Risk (confirmador)", ("confirma · " if conf[1] else "no confirma · ") + _n(estado["reserve_risk"]["valor"], 5))] if conf else []),
         fila("Meses desde el halving", f"{_n(ind.meses_halving, 1)} (ventana {a_}–{b_})"),
     ])
     cartera = "".join([
@@ -182,22 +192,30 @@ def email(titulo: str, acciones: list[Accion], ind: Indicadores, precio: float, 
         fila("Núcleo (no se vende)", btc(nuc)),
     ] + ([fila("Deuda de adelanto", usd(estado["deuda_adelanto_usd"]))] if estado["deuda_adelanto_usd"] > 0 else [])
       + ([fila("Pendientes de confirmar", str(len(estado.get("pendientes", {}))))] if estado.get("pendientes") else []))
-    caja = lambda t, x: (f"<div style='background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:14px 18px;margin-bottom:16px'>"
-                         f"<div style='font-weight:bold;color:#111;margin-bottom:6px'>{t}</div>"
-                         f"<table style='width:100%;border-collapse:collapse'>{x}</table></div>")
+    caja = lambda t, x: (f"<div style='padding:8px 24px 16px'>"
+                         f"<div style='font-weight:bold;color:#191919;font-size:15px;margin-bottom:4px'>{t}</div>"
+                         f"<table role='presentation' style='width:100%;border-collapse:collapse'>{x}</table></div>")
+    tf = fase(ind, cfg, estado)
+    fondo_f, tinta_f = (("#e8f7f1", "#00664f") if tf.startswith("Zona de piso") else ("#fff1e8", "#8a3a0c")
+                        if tf.startswith(("Ventana", "Pausa")) else ("#fff7e6", "#7a4b00"))
+    nombre_f, _, resto_f = tf.partition(":")
     return (
-        "<div style='background:#f3f4f6;padding:24px 12px;font-family:Arial,Helvetica,sans-serif'>"
-        "<div style='max-width:560px;margin:0 auto'>"
-        f"<div style='background:#111827;color:#fff;border-radius:10px;padding:16px 18px;margin-bottom:16px'>"
-        f"<div style='font-size:13px;color:#f7931a;font-weight:bold'>₿ ESTRATEGIA BTC POR ZONAS</div>"
-        f"<div style='font-size:18px;margin-top:4px'>{e(titulo)}</div></div>"
+        "<div style='background:#f3f4f6;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;color:#191919'>"
+        "<div style='max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;"
+        "box-shadow:0 1px 3px rgba(0,0,0,0.05)'>"
+        "<div style='background:#111827;color:#ffffff;padding:16px 24px'>"
+        "<span style='display:inline-block;width:28px;height:28px;line-height:28px;border-radius:14px;background:#f7931a;"
+        "color:#ffffff;text-align:center;font-weight:bold;font-size:17px;vertical-align:middle'>₿</span>"
+        "<span style='font-size:13px;color:#f7931a;font-weight:bold;letter-spacing:1px;margin-left:10px;vertical-align:middle'>"
+        "ESTRATEGIA BTC POR ZONAS</span>"
+        f"<div style='font-size:15px;margin-top:8px;color:#d1d5db'>{e(titulo)}</div></div>"
         + "".join(tarjetas)
-        + f"<div style='background:#fff7e6;border-radius:10px;padding:12px 18px;margin-bottom:16px;color:#7a4b00;font-size:14px'>"
-          f"<b>Fase:</b> {e(fase(ind, cfg, estado))}</div>"
+        + f"<div style='margin:8px 24px 16px;background:{fondo_f};border-radius:8px;padding:12px 14px;color:{tinta_f};font-size:14px'>"
+          f"<b>{e(nombre_f)}</b>{':' + e(resto_f) if resto_f else ''}</div>"
         + caja("Mercado y umbrales", datos)
-        + caja(f"Tu cartera <span style='font-weight:normal;color:#888;font-size:12px'>({_etiqueta_cartera(cfg)})</span>", cartera)
-        + "<div style='color:#888;font-size:12px;text-align:center;line-height:1.5'>"
-        + ("Si no confirmás, te lo vuelvo a recordar cada día hasta que venza.<br>" if _confirma(cfg)
-           else "Si hiciste otra cosa, corregilo en Telegram con /ajustar.<br>")
-        + "La app avisa; la decisión y la operación son tuyas.</div>"
+        + caja(f"Tu cartera <span style='font-weight:normal;color:#666;font-size:12px'>({_etiqueta_cartera(cfg)})</span>", cartera)
+        + "<div style='border-top:1px solid #e5e7eb;padding:16px 24px;color:#666;font-size:12px;line-height:1.5'>"
+        + ("Si no confirmás, te lo vuelvo a recordar cada día hasta que venza. " if _confirma(cfg)
+           else "Si hiciste otra cosa, corregilo en Telegram con /ajustar. ")
+        + "La app avisa; la decisión y la operación son tuyas. No es asesoramiento financiero.</div>"
         "</div></div>")
