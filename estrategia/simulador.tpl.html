@@ -132,7 +132,7 @@ details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;alig
 const SEED=__SEED__;
 const VENTA=__VENTA__;   // escala de venta de config.yml (fija o creciente)
 const RECOMPRA=__RECOMPRA__; // recompra de config.yml (tercios o escalonada; tope de la red)
-const fracPiso=(M,bT)=>{const d=M/bT;return RECOMPRA.modo==='escalonada'?(d<.8?.5:d<.9?RECOMPRA.base:RECOMPRA.base/2):RECOMPRA.base};
+const fracPiso=(M,bT)=>{const d=M/bT;const[c1,c2]=RECOMPRA.escalones;return RECOMPRA.modo==='escalonada'?(d<c2?.5:d<c1?RECOMPRA.base:RECOMPRA.base/2):RECOMPRA.base};
 const pctVenta=n=>VENTA.modo==='creciente'?Math.min(VENTA.tope,VENTA.ini+VENTA.paso*n):VENTA.base;
 const P0=46650,START=new Date(2026,11,7),MES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 const HALV=[[2012,10,28],[2016,6,9],[2020,4,11],[2024,3,20],[2028,3,15],[2032,3,10],[2036,3,5]].map(a=>new Date(a[0],a[1],a[2]));
@@ -182,6 +182,7 @@ function simulate(){
  const ep=AD.map(epochOf),ph=AD.map((d,i)=>(d-HALV[ep[i]])/864e5/30.44);
  const pk=PEAKS.slice(),tr=TROUGHS.slice(),TH={3:thresholds(pk,tr)};
  let bs=S.b0,bd=S.b0,cash=0,debt=0,peak=bs,mon='',inv=S.b0*P[0],pm=0,nT=false,nP=false,nE=false;const out=[],log=[],sold={},fin={},nv={};let refB=0;
+ const pisoOK={};const pisoEnFecha=e=>{if(e in pisoOK)return pisoOK[e];if(e<1)return pisoOK[e]=false;const a0=+HALV[e-1]+700*864e5,b0=+HALV[e];let k=-1;for(let i=0;i<AD.length;i++){const t=+AD[i];if(t>=a0&&t<b0&&(k<0||AP[i]<AP[k]))k=i}const d=k<0?0:(b0-AD[k])/864e5;return pisoOK[e]=d>=468&&d<=587};
  for(let j=0;j<=W;j++){const i=h+j,y=i-1,e=ep[y],p=AP[i];
   if(!(e in TH)){const prev=[];for(let k=0;k<=y;k++)if(ep[k]===e-1)prev.push(AM[k]);pk.push(Math.max(...prev));tr.push(Math.min(...prev));TH[e]=thresholds(pk,tr)}
   const[sT,bT]=TH[e];
@@ -191,7 +192,7 @@ function simulate(){
    if(fuera&&!nT){log.push({j,t:'n',p,M:AM[y],x:0,why:'MVRV en zona de venta ('+n2(AM[y])+' ≥ '+n2(sT)+') pero fuera de la ventana del halving (meses 10–24, hoy '+Math.round(ph[y])+'): la regla no vende'})}nT=fuera;
    const euf=mx13[y]>=sT&&ph[y]>=10&&ph[y]<=24&&AP[y]>=.75*hi26[y]&&AP[y]>=sma3[y];
    if(euf&&!nE){log.push({j,t:'n',p,M:AM[y],x:0,why:'Zona de techo pero el precio sigue subiendo: espera el giro para vender'})}nE=euf;
-   if(top&&AP[y]<sma3[y]){const pv=pctVenta(nv[e]||0),sb=Math.min(pv*bs,Math.max(0,bs-.5*peak));if(sb>1e-12){bs-=sb;cash+=sb*p;refB+=sb;sold[e]=true;nv[e]=(nv[e]||0)+1;log.push({j,t:'v',p,M:AM[y],x:sb*p,why:'Zona de techo y giro: vende '+Math.round(pv*100)+'%'+(VENTA.modo==='creciente'?' (venta n.º '+nv[e]+' del ciclo)':'')})}}
+   if(top&&AP[y]<sma3[y]){const dH=ph[y]*30.44,C=VENTA.calendario,enCal=C&&dH>=C.desde&&dH<=C.hasta&&(!C.solo_en_fecha||pisoEnFecha(e)),pv=enCal?Math.min(C.tope??.12,pctVenta(nv[e]||0)*(C.multiplicador??2)):pctVenta(nv[e]||0),sb=Math.min(pv*bs,Math.max(0,bs-.5*peak));if(sb>1e-12){bs-=sb;cash+=sb*p;refB+=sb;sold[e]=true;nv[e]=(nv[e]||0)+1;log.push({j,t:'v',p,M:AM[y],x:sb*p,why:'Zona de techo y giro: vende '+Math.round(pv*100)+'%'+(VENTA.modo==='creciente'?' (venta n.º '+nv[e]+' del ciclo)':'')+(enCal?' · calendario: día '+Math.round(dH)+' del halving, al '+(C.multiplicador??2)+'×':'')})}}
    if(S.opt&&debt<=0&&!top){const bear=(mx52[y]>=sT&&AP[y]<sma29[y])||AM[y]<1.2;if(AP[y]>wma[y]&&!bear&&1-AP[y]/hi13[y]>=S.dp){const x=S.na*S.ap;bs+=x/p;debt=x;log.push({j,t:'a',p,M:AM[y],x,why:'Corrección alcista: adelanta '+S.na+' aportes'})}}}
   const mk=dates[j].getFullYear()+'-'+dates[j].getMonth();
   if(mk!==mon){mon=mk;inv+=S.ap;bd+=S.ap/p;const pay=Math.min(debt,S.ap);debt-=pay;

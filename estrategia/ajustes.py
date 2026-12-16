@@ -24,9 +24,35 @@ def aplicar(cfg: dict, estado: dict) -> dict:
         return cfg
     c = copy.deepcopy(cfg)
     for ruta, valor in aj.items():
+        if ruta == CALENDARIO:          # prendido: el de config.yml (o el probado); apagado: sin calendario
+            c["ventas"]["calendario"] = ((cfg["ventas"].get("calendario") or CALENDARIO_PROBADO) if valor else None)
+            continue
         seccion, clave = ruta.split(".")
         c.setdefault(seccion, {})[clave] = valor
     return c
+
+
+CALENDARIO = "ventas.calendario_activo"
+CALENDARIO_PROBADO = {"desde": 450, "hasta": 700, "multiplicador": 2, "tope": 0.12, "solo_en_fecha": False}
+
+
+def cambiar_calendario(estado: dict, activar: bool | None, cfg: dict) -> str:
+    """/calendario si · /calendario no · /calendario (consulta)."""
+    if activar is None:
+        c = aplicar(cfg, estado).get("ventas", {}).get("calendario")
+        if c:
+            return (f"Calendario de ventas: <b>activo</b> (días {c['desde']}–{c['hasta']} del halving, al "
+                    f"{c.get('multiplicador', 2):g}×).\n/calendario no — apagarlo")
+        return "Calendario de ventas: <b>apagado</b>.\n/calendario si — prenderlo"
+    estado.setdefault("ajustes", {})[CALENDARIO] = activar
+    for k, s in (estado.get("sugerencias") or {}).items():
+        if k.startswith("calendario"):
+            s["respondida"] = "si" if activar else "no"
+    if activar:
+        return ("Listo: <b>calendario de ventas activo</b>. Entre los días 450 y 700 después del halving, las ventas que "
+                "el MVRV ya autoriza van al doble. Para apagarlo: /calendario no")
+    return ("Listo: <b>calendario de ventas apagado</b>. Las ventas siguen la regla normal (creciente 1% → 6%). "
+            "Para prenderlo: /calendario si")
 
 
 def tope_activo(cfg: dict) -> bool:
@@ -124,4 +150,9 @@ def mensaje(texto: str, recordatorio: bool, buzon: str | None, prompt: str | Non
 
 def interpretar_mail(texto: str) -> bool | None:
     m = re.search(r"\[BTC\]\s*TOPE\s+(SI|SÍ|NO)\b", texto, re.I)
+    return None if not m else m.group(1).upper() != "NO"
+
+
+def interpretar_mail_calendario(texto: str) -> bool | None:
+    m = re.search(r"\[BTC\]\s*CALENDARIO\s+(SI|SÍ|NO)\b", texto, re.I)
     return None if not m else m.group(1).upper() != "NO"

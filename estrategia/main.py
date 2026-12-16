@@ -169,6 +169,10 @@ def main(argv=None) -> int:
             vistos = estado.setdefault("mails_procesados", [])
             for mid, texto in notificar.leer_confirmaciones_mail(vistos):
                 vistos.append(mid)
+                cl = ajustes.interpretar_mail_calendario(texto)
+                if cl is not None:
+                    respuestas.append(ajustes.cambiar_calendario(estado, cl, cfg))
+                    continue
                 tp = ajustes.interpretar_mail(texto)
                 if tp is not None:
                     respuestas.append(ajustes.cambiar_tope(estado, tp, cfg))

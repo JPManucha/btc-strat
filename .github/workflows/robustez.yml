@@ -1,0 +1,33 @@
+name: Robustez de la estrategia
+
+# Pruebas largas (unos 25 minutos): sensibilidad de parámetros, fuera de muestra, historia real remezclada y
+# ejecución imperfecta. Son informativas: no frenan nada. Correlas a mano desde Actions después de cambiar reglas.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  robustez:
+    name: Robustez
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Correr las pruebas de robustez
+        run: |
+          python -m estres.robustez --procesos "$(nproc)"
+          cat estres/robustez.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: robustez
+          path: |
+            estres/robustez.md
+            estres/robustez.json

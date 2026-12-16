@@ -618,7 +618,11 @@ def test_config_real_usa_venta_creciente_y_el_simulador_tambien():
     from estrategia import panel
     from estrategia.reglas import escala_venta, texto_venta
     real = yaml.safe_load((RAIZ / "config.yml").read_text("utf-8"))
-    assert escala_venta(real) == {"modo": "creciente", "base": 0.03, "ini": 0.01, "paso": 0.01, "tope": 0.06}
+    ev = escala_venta(real)
+    assert {k: ev[k] for k in ("modo", "base", "ini", "paso", "tope")} == {"modo": "creciente", "base": 0.03, "ini": 0.01,
+                                                                          "paso": 0.01, "tope": 0.06}
+    assert ev["calendario"]["desde"] == 450 and ev["calendario"]["hasta"] == 700 and ev["calendario"]["multiplicador"] == 2
+    assert "entre los días 450 y 700 después del halving, al 2×" in texto_venta(real)
     assert "1% la primera semana" in texto_venta(real) and "hasta 6% por semana" in texto_venta(real)
     s = panel.simulador(DF, estado(), real)
     assert '"modo": "creciente"' in s and "__VENTA" not in s and "vende de forma creciente" in s
@@ -763,3 +767,126 @@ def test_config_real_recompra_escalonada_y_el_simulador_tambien():
     assert "__RECOMPRA" not in s and '"modo": "escalonada"' in s and "recompra escalonada" in s
     real["recompra"]["red_con_tope"] = True                                  # lo activado por /tope llega al simulador
     assert '"tope": true' in panel.simulador(DF, estado(), real)
+
+
+# ------------------------------------------------------------------ pruebas de robustez
+def test_bootstrap_usa_historia_real_y_respeta_mvrv_y_deriva():
+    from estres import robustez
+    for modo in ("ciclo", "sin_ciclo"):
+        d = robustez.camino_bootstrap(modo, 3, deriva_anual=0.25)
+        assert len(d) > 2900 and d["mvrv"].between(0.3, 6).all()
+        anios = (d.index[-1] - d.index[0]).days / 365
+        assert (d["precio"].iloc[-1] / d["precio"].iloc[0]) ** (1 / anios) - 1 == pytest.approx(0.25, abs=0.02)
+    assert robustez.camino_bootstrap("ciclo", 1).equals(robustez.camino_bootstrap("ciclo", 1))       # reproducible
+
+
+@pytest.mark.integracion
+def test_ejecucion_imperfecta_con_confirmacion_como_en_la_app():
+    from estres import robustez
+    cfg = robustez.base_cfg()
+    a, b = pd.Timestamp("2020-05-11"), pd.Timestamp("2024-04-01")
+    perfecta = robustez.simular_real(robustez._csv(), cfg, a, b)
+    assert perfecta == pytest.approx(robustez.simular(robustez._csv(), cfg, a, b)["vs"], abs=0.03)   # igual al motor
+    assert robustez.simular_real(robustez._csv(), cfg, a, b, salteo=1.0) < perfecta                    # sin ventas ni recompras
+
+
+def test_calendario_de_ventas_y_recompras_por_halving():
+    from estrategia.reglas import dias_al_proximo_halving
+    c = cfg()
+    assert dias_al_proximo_halving(pd.Timestamp("2026-12-02"), c) == 500                # halving estimado 2028-04-15
+    e = estado(btc=1.0, btc_maximo=1.0, ventas_ciclo_actual=2)
+    ind = lambda meses: Indicadores(pd.Timestamp("2025-09-01"), 110000, 2.0, 115000, 118000, 0, 2.0, 0, 0, 0, meses,
+                                    venta=1.9, recompra=1.1)
+    pct = lambda meses: [a for a in evaluar_semana(ind(meses), 110000, c, dict(e)) if a.tipo == "venta"][0].btc
+    sin = pct(16.5)                                                                     # día ~502: sin calendario
+    c["ventas"]["calendario"] = {"desde": 450, "hasta": 700, "multiplicador": 2, "tope": 0.12}
+    assert pct(16.5) == pytest.approx(2 * sin) and pct(12) == pytest.approx(sin)          # solo dentro de la ventana
+    c = cfg()
+    c["recompra"]["calendario"] = {"dias_antes": 500, "fraccion": 0.5}
+    e2 = estado(usdc=10000)
+    i2 = Indicadores(pd.Timestamp("2027-01-10"), 60000, 1.4, 60000, 70000, 0, 1.4, 0, 0, 0, 33, venta=1.9, recompra=1.1)
+    rc = [a for a in evaluar_mes(i2, 60000, c, e2) if a.tipo == "recompra"]
+    assert rc and rc[0].usd == pytest.approx(5000) and "calendario" in rc[0].titulo
+
+
+# ------------------------------------------------------------------ reloj del ciclo y calendario
+def test_hitos_del_ciclo_con_la_historia_real():
+    from estrategia import ciclo
+    from estres.motor import historia
+    c = cfg()
+    h = historia()
+    hs = dict((n, (d, ok)) for n, d, ok in ciclo.hitos(h, pd.Timestamp("2026-12-08"), c))
+    assert hs["Techo"][1] is True and "día 534" in hs["Techo"][0]                  # techo de oct-2025, en fecha
+    assert hs["Piso"][1] is None                                                     # piso todavía provisorio
+    assert ciclo.piso_previo(h, pd.Timestamp("2026-12-08"), c) == (528, True)       # piso de nov-2022
+    assert ciclo.piso_previo(h, pd.Timestamp("2021-06-01"), c) == (513, True)       # piso de dic-2018
+
+
+def test_piso_fuera_de_fecha_apaga_el_calendario_si_se_pide():
+    from estrategia import ciclo
+    c = cfg()
+    c["ventas"]["calendario"] = {"desde": 450, "hasta": 700, "multiplicador": 2, "tope": 0.12, "solo_en_fecha": True}
+    idx = pd.date_range("2016-01-01", "2025-06-01", freq="D")
+    precio = pd.Series(100.0, index=idx)
+    precio[pd.Timestamp("2023-10-01")] = 10.0                                       # piso 202 días antes del halving 2024
+    df = pd.DataFrame({"precio": precio, "mvrv": 1.0})
+    assert ciclo.piso_previo(df, pd.Timestamp("2025-06-01"), c) == (202, False)
+    assert ciclo.en_fecha(df, pd.Timestamp("2025-06-01"), c) is False
+    c["ventas"]["calendario"]["solo_en_fecha"] = False
+    assert ciclo.en_fecha(df, pd.Timestamp("2025-06-01"), c) is True
+
+
+def test_calendario_desde_telegram_y_mail(monkeypatch):
+    from estrategia import ajustes, notificar
+    c = cfg()
+    c["ventas"]["calendario"] = dict(ajustes.CALENDARIO_PROBADO)
+    e = estado()
+    assert "activo" in comandos.procesar("/calendario", e, 1000, c)
+    assert "apagado" in comandos.procesar("/calendario no", e, 1000, c)
+    assert ajustes.aplicar(c, e)["ventas"]["calendario"] is None and c["ventas"]["calendario"]   # config.yml intacto
+    assert "activo" in comandos.procesar("/calendario si", e, 1000, c)
+    assert ajustes.aplicar(c, e)["ventas"]["calendario"]["desde"] == 450
+    assert ajustes.interpretar_mail_calendario("[BTC] CALENDARIO NO\\nApagar") is False
+    assert ajustes.interpretar_mail_calendario("[BTC] TOPE NO") is None
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"result": [{"update_id": 9, "callback_query": {"data": "cal:no", "message": {"chat": {"id": 1}}}}]}
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr(notificar.requests, "get", lambda *a, **k: R())
+    assert notificar.leer_comandos(0)[0] == ["/calendario no"]
+
+
+def test_alerta_si_el_ciclo_se_sale_de_fecha():
+    from estrategia import revision
+    c = cfg()
+    c["ventas"]["calendario"] = {"desde": 450, "hasta": 700, "multiplicador": 2, "tope": 0.12}
+    idx = pd.date_range("2016-01-01", "2026-12-01", freq="D")
+    precio = pd.Series(100.0, index=idx)
+    precio[pd.Timestamp("2025-01-15")] = 300.0                                      # techo el día 270: muy temprano
+    df = pd.DataFrame({"precio": precio, "mvrv": 1.5})
+    e = estado(epoca_actual="2024", ultima_epoca_revisada="2024")
+    ind = Indicadores(pd.Timestamp("2026-11-30"), 100, 1.5, 100, 100, 0, 1.5, 0, 0, 0, 31, venta=2.0, recompra=1.0)
+    al = [a for a in revision.evaluar(df, ind, e, c, dt.date(2026, 12, 1), 100) if a[0].startswith("fuera_de_fecha")]
+    assert al and "/calendario no" in al[0][2]
+    revision.registrar_pendiente(e, al[0][0], al[0][1], al[0][2], "p", dt.date(2026, 12, 1))
+    _, h, t, m, bt = revision.mensaje(al[0][0], e["revisiones_pendientes"][al[0][0]], "yo@x.com")
+    assert bt[0][0] == {"text": "📅 Apagar calendario", "callback_data": "cal:no"} and "CALENDARIO%20NO" in m
+
+
+@pytest.mark.integracion
+def test_panel_muestra_el_reloj_del_ciclo_y_el_simulador_el_calendario():
+    from estrategia import panel
+    from estres.motor import historia
+    real = yaml.safe_load((RAIZ / "config.yml").read_text("utf-8"))
+    h = historia()
+    hoy = pd.Timestamp("2026-12-08")
+    e = estado(btc=0.1, btc_maximo=0.1)
+    ind = indicadores(h, hoy, real, e)
+    html = panel.generar(h, e, real, ind, float(h["precio"].iloc[-1]), hoy.date())
+    assert "¿El ciclo viene en fecha?" in html and "día 534 después del halving" in html
+    assert "Calendario de ventas" in html and "class='calw'" in html
+    sim = panel.simulador(h, e, real)
+    assert '"calendario": {"desde": 450' in sim and "pisoEnFecha" in sim

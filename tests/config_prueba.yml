@@ -22,6 +22,10 @@ ventas:
                               #   Estrés (dic-2026): historia 2016–26 +58,7% (vs +49,5%), simulaciones +38,9% (vs +33,4%),
                               #   pero cola peor: p10 −7,3% (vs −3,2%). Con tope 4%: historia +53,1%, p10 −4,6%.
                               # temporal +51,1% · cercania +45,2% · euforia_fuerte +43,5% · por_euforia +33,2% (historia 2016–26)
+  calendario: null            # p. ej. {desde: 450, hasta: 700, multiplicador: 2, tope: 0.12}: entre esos días después
+                              #   del halving, las ventas que el MVRV ya autoriza se hacen al doble (idea "500 días").
+                              #   Dic-2026: historia +60% → +83%, historia remezclada con ciclo +121% → +141%,
+                              #   sin ciclo −14% → −16%, simulaciones parecido. Apuesta más fuerte al ciclo.
   escala_inicio: 0.01         # solo para escala creciente
   escala_paso: 0.01
   escala_tope: 0.06
@@ -57,6 +61,8 @@ recompra:
                               #   +37,5% → +49,9%; superciclo −10,7% → −16,0%; historia 58,7% → 58,4%.
                               #   También se prende/apaga desde Telegram (/tope si|no) o el mail; la app lo sugiere
                               #   cuando la red estaría por recomprar más caro de lo que vendiste.
+  calendario: null            # p. ej. {dias_antes: 500, fraccion: 0.5}: recomprar por calendario antes del halving.
+                              #   Dic-2026: peor en simulaciones (+41% → +37%) y en ciclo largo; no conviene.
   sugerir_tope_desde_mes: 30  # desde este mes del ciclo avisa si conviene prender el tope
   proteccion_sobre_referencia: 1.5    # con tope: si el precio supera en 50% esa referencia, recompra 1/3 por mes (corta la pérdida)
   fraccion_red: 0.1667        # un sexto por mes

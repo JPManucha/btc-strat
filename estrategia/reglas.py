@@ -35,14 +35,25 @@ def umbrales(techos: list[float], pisos: list[float], cfg: dict) -> tuple[float,
     """Umbral de venta y de recompra para la época actual (versión híbrida)."""
     if not techos:  # sin ciclos previos conocidos
         return 2.0, cfg["recompra"]["umbral_minimo"]
-    venta = max(cfg["ventas"]["umbral_minimo"], min(0.55 * techos[-1], 0.70 * techo_extrapolado(techos)))
-    recompra = max(cfg["recompra"]["umbral_minimo"], min(1.25 * piso_extrapolado(pisos), 0.75 * venta))
+    v, r = cfg["ventas"], cfg["recompra"]
+    venta = max(v["umbral_minimo"], min(v.get("factor_ultimo_techo", 0.55) * techos[-1],
+                                        v.get("factor_techo_extrapolado", 0.70) * techo_extrapolado(techos)))
+    recompra = max(r["umbral_minimo"], min(r.get("factor_piso_extrapolado", 1.25) * piso_extrapolado(pisos),
+                                           r.get("factor_sobre_venta", 0.75) * venta))
     return venta, recompra
 
 
 # ---------------------------------------------------------------- calendario de halvings
 def halvings(cfg: dict) -> list[pd.Timestamp]:
     return [pd.Timestamp(x) for x in cfg["halvings"]]
+
+
+DIAS_MES = 30.437
+
+
+def dias_al_proximo_halving(fecha: pd.Timestamp, cfg: dict) -> int:
+    prox = [h for h in halvings(cfg) if h > fecha]
+    return (prox[0] - fecha).days if prox else 0
 
 
 def epoca(fecha: pd.Timestamp, cfg: dict) -> int:
@@ -92,6 +103,7 @@ class Indicadores:
     meses_halving: float
     venta: float = 0.0
     recompra: float = 0.0
+    calendario_ok: bool = True    # con calendario.solo_en_fecha: el piso previo cayó en la fecha histórica
 
 
 def indicadores(df: pd.DataFrame, fecha: pd.Timestamp, cfg: dict, estado: dict) -> Indicadores:
@@ -117,6 +129,9 @@ def indicadores(df: pd.DataFrame, fecha: pd.Timestamp, cfg: dict, estado: dict) 
     )
     techos, pisos = historia_mvrv(df, y, cfg, estado)
     ind.venta, ind.recompra = umbrales(techos, pisos, cfg)
+    if (cfg["ventas"].get("calendario") or {}).get("solo_en_fecha"):
+        from .ciclo import en_fecha
+        ind.calendario_ok = en_fecha(df, fecha, cfg)
     return ind
 
 
@@ -160,23 +175,29 @@ def condiciones_techo(ind: Indicadores, cfg: dict) -> list[Condicion]:
 def escala_venta(cfg: dict) -> dict:
     v = cfg["ventas"]
     return {"modo": v.get("escala", "fija"), "base": v["porcentaje_semanal"], "ini": v.get("escala_inicio", 0.01),
-            "paso": v.get("escala_paso", 0.01), "tope": v.get("escala_tope", 0.06)}
+            "paso": v.get("escala_paso", 0.01), "tope": v.get("escala_tope", 0.06), "calendario": v.get("calendario")}
 
 
 def texto_venta(cfg: dict) -> str:
     """Cómo se vende, en palabras (panel, simulador y prompt para la IA)."""
     e = escala_venta(cfg)
     if e["modo"] == "creciente":
-        return (f"vende de forma creciente: {e['ini']:.0%} la primera semana y {e['paso']:.0%} más por cada venta "
-                f"del ciclo, hasta {e['tope']:.0%} por semana")
-    return f"vende de a {e['base']:.0%} por semana"
+        t = (f"vende de forma creciente: {e['ini']:.0%} la primera semana y {e['paso']:.0%} más por cada venta "
+             f"del ciclo, hasta {e['tope']:.0%} por semana")
+    else:
+        t = f"vende de a {e['base']:.0%} por semana"
+    c = e.get("calendario")
+    if c:
+        t += (f"; entre los días {c['desde']} y {c['hasta']} después del halving, al {c.get('multiplicador', 2):g}× "
+              f"(hasta {c.get('tope', 0.12):.0%} por semana)")
+    return t
 
 
 def escala_recompra(cfg: dict) -> dict:
     r = cfg["recompra"]
     return {"modo": r.get("modo", "tercios"), "base": r["fraccion_mensual"], "red": r["fraccion_red"],
             "mes_red": r["red_seguridad_meses"], "tope": bool(r.get("red_con_tope")),
-            "k": r.get("proteccion_sobre_referencia", 1.25)}
+            "k": r.get("proteccion_sobre_referencia", 1.25), "escalones": r.get("escalones", [0.9, 0.8])}
 
 
 def texto_recompra(cfg: dict) -> str:
@@ -228,6 +249,9 @@ def evaluar_semana(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict
     if all(c.cumple for c in cond):
         piso_nucleo = cfg["ventas"]["nucleo"] * estado["btc_maximo"]
         pct = porcentaje_venta(ind, cfg, estado)
+        cal = cfg["ventas"].get("calendario")
+        if cal and ind.calendario_ok and cal["desde"] <= ind.meses_halving * DIAS_MES <= cal["hasta"]:
+            pct = min(cal.get("tope", 0.12), pct * cal.get("multiplicador", 2))   # cerca del día +500: más fuerte
         btc = min(pct * estado["btc"], max(0.0, estado["btc"] - piso_nucleo))
         if btc > 0:
             acciones.append(Accion("venta", f"Vender {pct:.0%} de tus BTC", usd=btc * precio_ejec, btc=btc,
@@ -304,7 +328,8 @@ def fraccion_recompra(ind: Indicadores, r: dict) -> tuple[float, str, str]:
     base = r["fraccion_mensual"]
     d = ind.mvrv / ind.recompra if ind.recompra else 1.0
     if modo == "escalonada":
-        f = 0.5 if d < 0.8 else base if d < 0.9 else base / 2
+        c1, c2 = r.get("escalones", [0.9, 0.8])
+        f = 0.5 if d < c2 else base if d < c1 else base / 2
         return f, f"Recomprar {'la mitad' if f >= 0.5 else 'un tercio' if f >= base else 'un sexto'} de los USDC", \
             f" Escalonada: cuanto más abajo del umbral, más se recompra (MVRV al {d:.0%} del umbral)."
     if modo == "giro":
@@ -342,6 +367,14 @@ def evaluar_mes(ind: Indicadores, precio_ejec: float, cfg: dict, estado: dict) -
                                               f"{fm(ind.recompra, 2)}." + motivo))
             else:
                 acciones.append(Accion("aviso", "Zona de piso: se espera el giro para recomprar", motivo=motivo))
+        elif (r.get("calendario") and estado.get("usdc", 0) > 1
+              and 0 < dias_al_proximo_halving(ind.fecha_dato, cfg) <= r["calendario"]["dias_antes"]):
+            f = r["calendario"]["fraccion"]
+            usd = estado["usdc"] * f
+            acciones.append(Accion("recompra", f"Recomprar {f:.0%} de los USDC (calendario del halving)", usd=usd,
+                                   btc=usd / precio_ejec,
+                                   motivo=f"Faltan {dias_al_proximo_halving(ind.fecha_dato, cfg)} días para el próximo halving: "
+                                          "históricamente el piso cayó entre 510 y 540 días antes."))
         elif ind.meses_halving >= r["red_seguridad_meses"]:
             ref = precio_referencia(estado) if r.get("red_con_tope", True) else None
             k = r.get("proteccion_sobre_referencia", 1.25)

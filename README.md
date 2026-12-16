@@ -65,6 +65,27 @@ Desde el mes 30, si la red estaría por recomprar más caro que tu precio de ven
 
 Pruebas de estrés con venta creciente: p10 −7,3% → −3,2%, ciclo largo −8,7% → −0,5%; a cambio, en un superciclo −10,7% → −16,0%.
 
+## Calendario de ventas y reloj del ciclo (dic-2026)
+
+**Calendario de ventas (activo):** entre los días 450 y 700 después del halving, las ventas que el MVRV ya autoriza se hacen al doble (tope 12% semanal). Sale de la idea "comprar 500 días antes del halving y vender 500 días después": los techos de 2017, 2021 y 2025 cayeron 525–546 días después del halving y los pisos 513–542 días antes del siguiente. Estrés: historia 2016–26 +60% → +83%, historia remezclada con ciclo +141% → +183%, sin ciclo −6% → −7%, simulaciones +41% → +44%; empeora si el ciclo se estira (ciclo largo −8% → −12%, bear de 3 años +13% → +6%; p10 −6,1% → −8,2%). Comparada sola, la regla 500/500 rinde mucho más con ciclo (+668% remezclada) pero pierde fuerte si el ciclo se corre (ciclo largo −46%).
+
+**Reloj del ciclo** (panel → Mercado hoy → "¿El ciclo viene en fecha?"): muestra cuándo cayó el techo del ciclo y el piso contra las fechas históricas (✅ en fecha, ⚠️ fuera, ⏳ provisorio) y el estado del calendario. Si un techo o piso queda confirmado fuera de fecha, llega la alerta **"El ciclo se salió de fecha"** con botón para apagar el calendario. Comandos: `/calendario no`, `/calendario si`, `/calendario` (o mail `[BTC] CALENDARIO NO|SI`).
+
+- `solo_en_fecha: true` lo hace automático (el calendario solo pesa si el piso previo cayó en fecha ±45 días): corrige el ciclo largo (−12% → −8%) y el bear largo (+6% → +13%) pero resigna cerca de la mitad de la mejora (con ciclo +141% → +133%; promedio de simulaciones +43,9% → +41,8%). Queda apagado: preferimos el aviso y la decisión a mano.
+- Se probó estimar el desfase comparando la forma del precio con ciclos anteriores: con dos ciclos de historia el resultado saltaba de un extremo al otro (en el techo de 2021, que cayó en fecha, decía "180 días adelantado"). No es confiable y no se usa.
+
+## Robustez (dic-2026)
+
+`python -m estres.robustez` (o el workflow manual **Robustez de la estrategia**) corre cuatro pruebas más duras que la suite de estrés. Resultados completos en `estres/robustez.md`.
+
+- **Fuera de muestra:** eligiendo la regla solo con 2016–2020, la venta creciente + recompra escalonada queda 3.ª de 18 en 2020–2026 (que no vio); eligiendo con 2016–2024, queda 2.ª de 18 en 2024–2026. La venta "temporal" y "por euforia" se veían bien al elegir y quedan 14.ª y 17.ª: esas sí eran casualidad.
+- **Sensibilidad:** la mayoría de los parámetros son planos (umbrales, días de euforia, fin de la ventana, tope 5–8%). La historia real es muy ruidosa: correr la ventana un mes, pedir 70% en vez de 75% del máximo o decidir con datos de 1–3 días antes mueve el resultado 2016–26 entre −10 y +60 puntos, casi siempre por decisiones de 2016–2020. **Diferencias de menos de ~10 puntos en la historia no son señal**; las simulaciones (256 caminos) son la referencia para comparar reglas.
+- **Historia real remezclada** (bloques reales de precio y precio realizado, sin modelo propio de MVRV):
+  - Con ciclo de 4 años: la estrategia gana siempre (media +153% vs DCA, peor caso +42%; con ciclos a la mitad, +132%).
+  - **Sin ciclo de 4 años: pierde contra el DCA** (mediana −13%, 35 de 60 caminos pierden; con poca volatilidad, 51 de 60). Toda la ventaja depende de que el ciclo siga existiendo. Las alertas "Ciclo más débil", "El piso no llega" y "Posible superciclo" son las que avisan si se rompe.
+- **Ejecución imperfecta** (con confirmación como en la app): confirmar 2 a 5 días tarde cambia poco (±2 pp en escenarios). **Saltearse operaciones es lo que más cuesta:** 20% salteadas = −10 pp en la historia y −3 pp en escenarios; 50% = −40 pp y −18 pp.
+- **Candidato sin activar:** red de seguridad en el mes 36 en vez del 33: simulaciones +41,2% → +43,3%, p10 −6,1% → −1,7%, ciclo largo −7,6% → +0,6%; a cambio, peor caso −32% → −37% (superciclo −11% → −12%) e historia −1 pp. Pero en la historia remezclada no cambia nada (con ciclo: +153% vs +152%; sin ciclo: igual dentro del ruido): la mejora sale de escenarios diseñados por nosotros (ciclo largo, techo tardío). **No se activa.**
+
 ## Simulaciones de estrés
 
 **Cambios de reglas aceptados (dic-2026): venta creciente con tope 6% y recompra escalonada.** Recompra escalonada sobre la venta creciente: promedio +38,9% → +41,2%, p10 −7,3% → −6,1%, historia 2016–26 +58,7% → +60,2%. Venta creciente: Contra el 3% fijo: historia 2016–26 +58,7% (antes +49,5%), promedio de simulaciones +38,9% (antes +33,4%), a cambio de una cola peor: p10 −7,3% (antes −3,2%). `estres/base.json` se regeneró con la regla nueva; el PR que la introduce marca el p10 contra la base de main, y es esperado.
@@ -176,6 +197,7 @@ Se leen en la próxima revisión (cada hora, no es instantáneo).
 | `/pendientes` | Lo que falta confirmar, con su id |
 | `/hecho V250310` | Confirmar tal cual se recomendó |
 | `/hecho V250310 1450 0.018` | Confirmar con otro monto (USD, BTC) |
+| `/calendario si` · `/calendario no` · `/calendario` | prender, apagar o ver el calendario de ventas |
 | `/tope si` · `/tope no` · `/tope` | prender, apagar o ver el tope de la red de seguridad |
 | `/revisado superciclo-2024` | marcar una alerta del modelo como revisada (deja de recordarla) |
 | `/no V250310` | No lo hiciste: deja de recordarlo |
