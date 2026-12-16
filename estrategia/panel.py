@@ -376,7 +376,7 @@ footer{{text-align:center;color:var(--t2);font-size:12px;margin:14px 0 24px}}
 <header><div class="in"><small>ESTRATEGIA BTC POR ZONAS</small>
 <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#f7931a"/><text x="32" y="46" font-size="40" font-weight="700" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif">₿</text></svg>
 <div class="htx"><h1>Panel al {fecha}</h1><p>Datos de mercado al {dato}</p></div>{hc}</div></header>
-<div class="in"><nav><button class="on" data-t="r">Resumen</button><button data-t="p">Préstamo</button><button data-t="s">Simulador</button></nav></div>
+<div class="in"><nav><button class="on" data-t="r">Resumen</button><button data-t="s">Simulador</button><button data-t="p">Préstamo</button></nav></div>
 <main>
 <section class="tab on" id="t-r"><div class="in">
 <div class="tiles">{tiles}</div>
@@ -389,10 +389,10 @@ footer{{text-align:center;color:var(--t2);font-size:12px;margin:14px 0 24px}}
 <div class="solo">{pasos}</div>
 <footer>La app avisa; la decisión y la operación son tuyas. No es asesoramiento financiero.</footer>
 </div></section>
+<section class="tab" id="t-s"><iframe id="sim" title="Simulador"></iframe></section>
 <section class="tab" id="t-p"><div class="in">{prestamo}
 <footer>Solo BTC como garantía. La app avisa; la decisión y la operación son tuyas. No es asesoramiento financiero.</footer>
 </div></section>
-<section class="tab" id="t-s"><iframe id="sim" title="Simulador"></iframe></section>
 </main>
 <script>
 const SIM={sim};

@@ -8,7 +8,7 @@ Corre gratis en **GitHub Actions**: no necesitás dejar ninguna compu prendida.
 | Cuándo | Qué revisa | Qué te manda |
 |---|---|---|
 | Día 5 de cada mes | Aporte mensual | Comprar USD 1.000 de BTC (o guardarlos en USDC durante la pausa de techo) · recompra escalonada de los USDC si MVRV < umbral (1/6 cerca del umbral, 1/3 con 10% abajo, 1/2 con 20% abajo) · red de seguridad 1/6 desde el mes 33 · pago de adelantos |
-| Cada lunes | Zona de techo | Vender de forma creciente: 1% la primera semana, +1% por cada venta del ciclo, hasta 6% (si se cumplen las 4 condiciones) · aviso "zona de euforia, todavía no vender" · resumen semanal |
+| Cada lunes (o el primer día de la semana en que corra, si GitHub salteó el lunes) | Zona de techo | Vender de forma creciente: 1% la primera semana, +1% por cada venta del ciclo, hasta 6% (si se cumplen las 4 condiciones) · aviso "zona de euforia, todavía no vender" · resumen semanal |
 | Todos los días | Préstamo Nexo | LTV estimado, regla de salida si BTC cae −15%, aviso de los 45 días · en el panel: cuándo cancelar, comprar o pagar, y cuánto ampliar |
 | Opcional | Adelantos en correcciones alcistas | Desactivado por defecto (`opcion_adelantos.activa`) |
 

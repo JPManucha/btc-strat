@@ -75,7 +75,9 @@ def revisar(hoy: dt.date, df: pd.DataFrame, precio: float, estado: dict, cfg: di
         elif cfg["notificaciones"].get("registro_automatico"):
             aplicar(acc, estado, cfg["aporte_mensual_usd"], hoy)
     semana = f"{hoy.isocalendar().year}-W{hoy.isocalendar().week:02d}"
-    if "semanal" in forzar or (hoy.weekday() == 0 and estado.get("ultima_semanal") != semana):
+    # el lunes, o el primer día de la semana en que corra la app desde la hora de aviso: GitHub a veces
+    # saltea las corridas programadas, y si el lunes ninguna caía después de las 9 se perdía el resumen de esa semana
+    if "semanal" in forzar or estado.get("ultima_semanal") != semana:
         acc = evaluar_semana(ind, precio, cfg, estado)
         estado["ultima_semanal"] = semana
         if acc or cfg["notificaciones"].get("resumen_semanal"):

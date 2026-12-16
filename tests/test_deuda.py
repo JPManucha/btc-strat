@@ -112,3 +112,25 @@ def test_panel_trae_la_pestana_del_prestamo():
     h = panel_prestamo.seccion(60000, 1.5, 2.2, 1.0, _cfg(), EST, HOY)
     assert "Matriz: cuándo cancelar" in h and "¿Qué hacer hoy?" in h and "Calculadora" in h
     assert 'id="pdata"' in h.replace("'", '"')
+
+
+def test_resumen_semanal_sale_aunque_el_lunes_no_haya_corrido():
+    """GitHub saltea corridas: si el lunes no hubo ninguna desde las 9, el resumen sale el primer día que corra."""
+    import pandas as pd
+    from estrategia.datos import leer_csv
+    from estrategia.main import revisar
+    df = leer_csv(str(RAIZ / "tests" / "btc_2015_2026.csv"))
+    c = copy.deepcopy(CFG)
+    c["prestamo"]["activo"] = False
+    c["confirmacion"]["activa"] = False
+    c["notificaciones"]["resumen_semanal"] = True
+    martes = dt.date(2024, 3, 12)
+    e = {"btc": 0.1, "usdc": 0.0, "btc_maximo": 0.1, "deuda_adelanto_usd": 0.0, "aportado_usd": 0.0,
+         "ultimo_mensual": "2024-03", "ultima_semanal": "2024-W10", "ultima_alerta_prestamo": "",
+         "telegram_offset": 0, "epocas_cerradas": {}, "ventas_ciclo_actual": 0}
+    d = df[df.index < pd.Timestamp(martes)]
+    sal = revisar(martes, d, float(d["precio"].iloc[-1]), e, c, set())
+    assert any(t == "Revisión semanal" for t, _ in sal) and e["ultima_semanal"] == "2024-W11"
+    # el miércoles ya no se repite
+    sal = revisar(martes + dt.timedelta(days=1), d, float(d["precio"].iloc[-1]), e, c, set())
+    assert not any(t == "Revisión semanal" for t, _ in sal)
