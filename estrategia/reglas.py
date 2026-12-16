@@ -370,7 +370,7 @@ def evaluar_prestamo(precio: float, cfg: dict, hoy: dt.date, estado: dict) -> li
     if not p.get("activo") or estado.get("prestamo_saldado"):
         return []
     acc = []
-    ltv = p["monto_usd"] / (p["colateral_btc"] * precio)
+    ltv = (p["monto_usd"] + p.get("apalancado_usd", 0)) / (p["colateral_btc"] * precio)
     dias = (hoy - dt.date.fromisoformat(p["fecha"])).days
     if ltv >= p["ltv_alerta"]:
         acc.append(Accion("aviso", "Préstamo: LTV alto", urgente=True,
