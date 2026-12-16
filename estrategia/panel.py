@@ -9,12 +9,14 @@ import datetime as dt
 import html
 import json
 import math
+import os
 from pathlib import Path
+from urllib.parse import quote
 
 import pandas as pd
 
-from .reglas import (Indicadores, condiciones_compra, condiciones_techo, epoca, escala_recompra, escala_venta, halvings,
-                     texto_recompra, texto_venta)
+from .reglas import (Indicadores, condiciones_compra, condiciones_techo, en_pausa, epoca, escala_recompra, escala_venta,
+                     halvings, texto_recompra, texto_venta)
 from .mensajes import confirmador, fase
 from . import ciclo, panel_prestamo, salud
 
@@ -54,6 +56,8 @@ def info(texto: str) -> str:
 
 
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+# color para texto y botones (≥ 4,5:1 sobre blanco), mismo orden que COL
+COL_T = {"guardar": "#9a5b00", "compra": "#1d6bc2", "venta": "#b8470f", "recompra": "#00745c", "adelanto": "#5b3fd1", "pago": "#555555"}
 COL = {"guardar": "#f2a600", "compra": "#257de0", "venta": "#f47230", "recompra": "#00b894", "adelanto": "#6a4ce2", "pago": "#888888"}
 NOMBRE = {"guardar": "Guardado", "compra": "Compra", "venta": "Venta", "recompra": "Recompra", "adelanto": "Adelanto", "pago": "Pago",
           "ajuste": "Ajuste"}
@@ -129,6 +133,77 @@ def simulador(df: pd.DataFrame, estado: dict, cfg: dict) -> str:
 
 
 # ------------------------------------------------------------------ panel
+def _prox_dia(hoy: dt.date, dia: int) -> dt.date:
+    d = hoy.replace(day=dia) if hoy.day < dia else (hoy.replace(day=1) + dt.timedelta(days=32)).replace(day=dia)
+    return d
+
+
+def que_toca(estado: dict, cfg: dict, ind: Indicadores, hoy: dt.date, txt_fase: str) -> str:
+    """La tarjeta de arriba de todo: lo que hay que hacer ahora (o lo próximo, si no hay nada)."""
+    e = html.escape
+    pend = sorted(estado.get("pendientes", {}).items(), key=lambda x: x[1]["vence"])
+    buzon = os.getenv("SMTP_USER")
+    if pend:
+        pid, p = pend[0]
+        tipo = p["tipo"]
+        monto = (f" <span class='n' style='color:{COL_T.get(tipo, '#191919')}'>USD {fm(p['usd'])}</span>" if p.get("usd") else "")
+        vence = dt.date.fromisoformat(p["vence"])
+        if buzon:
+            mt = lambda asunto, cuerpo: f"mailto:{buzon}?subject={quote(asunto)}&body={quote(cuerpo)}"
+            btns = (f"<a class='b1' href='{mt('[BTC] HECHO ' + pid, 'Confirmo que lo hice tal cual.')}'>Lo hice</a>"
+                    f"<a class='b2' href='{mt('[BTC] HECHO ' + pid, 'Cambiá los números por lo que hiciste y enviá:' + chr(10) + 'usd=' + format(p['usd'], '.2f') + chr(10) + 'btc=' + format(p.get('btc') or 0, '.8f'))}'>Otro monto</a>"
+                    f"<a class='b2' href='{mt('[BTC] NO ' + pid, 'No lo hice.')}'>No lo hice</a>")
+        else:
+            btns = f"<p class='cmd'>En Telegram: <code>/hecho {e(pid)}</code> · <code>/no {e(pid)}</code></p>"
+        mas = f" · y {len(pend) - 1} pendiente{'s' if len(pend) > 2 else ''} más abajo" if len(pend) > 1 else ""
+        return (f"<section class='accion'><div class='ac-t'><span class='ac-k'>Qué te toca hacer</span>"
+                f"<h2>{e(p['titulo'])}:{monto}</h2>"
+                + (f"<p>{e(p.get('motivo', ''))}</p>" if p.get("motivo") else "")
+                + f"<span class='ac-s'>Vence el {vence:%d/%m} · te lo recuerdo cada día hasta que lo confirmes{mas}</span></div>"
+                f"<div class='ac-b'>{btns}</div></section>")
+    dia = cfg.get("dia_de_aporte", 5)
+    prox = _prox_dia(hoy, dia)
+    aporte = cfg["aporte_mensual_usd"]
+    hacer = (f"Guardar USD {fm(aporte)} en USDC el {prox:%d/%m}" if en_pausa(estado)
+             else f"Comprar USD {fm(aporte)} de BTC el {prox:%d/%m}")
+    return (f"<section class='accion'><div class='ac-t'><span class='ac-k'>Qué te toca hacer</span>"
+            f"<h2>Nada por ahora</h2><p>Lo próximo: {e(hacer)}. {e(txt_fase)}</p></div></section>")
+
+
+def proximos(estado: dict, cfg: dict, ind: Indicadores, hoy: dt.date) -> str:
+    """Las próximas fechas que importan, en orden."""
+    e = html.escape
+    t = pd.Timestamp(hoy)
+    hv = halvings(cfg)
+    h0 = max(x for x in hv if x <= t)
+    items = []
+    prox = _prox_dia(hoy, cfg.get("dia_de_aporte", 5))
+    items.append((prox, "compra", f"{'Aporte a USDC (pausa de techo)' if en_pausa(estado) else 'Compra mensual'} de USD {fm(cfg['aporte_mensual_usd'])}"))
+    if estado.get("usdc", 0) > 1 and ind.mvrv < ind.recompra:
+        items.append((prox, "recompra", f"Revisión de la recompra (sigue si el MVRV sigue bajo {fm(ind.recompra, 2)})"))
+    red = h0 + pd.Timedelta(days=cfg["recompra"]["red_seguridad_meses"] * 30.44)
+    if red.date() > hoy and estado.get("usdc", 0) > 1:
+        items.append((red.date(), "pago", f"Empieza la red de seguridad: 1/6 de los USDC por mes (mes {cfg['recompra']['red_seguridad_meses']})"))
+    a, _ = cfg["ventas"]["meses_desde_halving"]
+    for h in hv:
+        v0 = h + pd.Timedelta(days=a * 30.44)
+        if v0.date() > hoy:
+            items.append((v0.date(), "venta", f"Se abre la ventana de venta (mes {a} del halving de {h.year})"))
+            break
+    cal = cfg["ventas"].get("calendario")
+    if cal:
+        for h in hv:
+            c0 = h + pd.Timedelta(days=cal["desde"])
+            if c0.date() > hoy:
+                items.append((c0.date(), "venta", f"Empieza el calendario de ventas: al {cal.get('multiplicador', 2):g}× hasta el día {cal['hasta']}"))
+                break
+    items.sort(key=lambda x: x[0])
+    fila = lambda d, tipo, txt: (f"<li><span class='n' style='color:{COL_T.get(tipo, '#555')}'>"
+                                 f"{d:%d/%m/%y}</span><span>{e(txt)}</span></li>")
+    return (f"<div class='card'><h2>Próximo en el calendario</h2><ul class='prox'>"
+            + "".join(fila(*x) for x in items[:5]) + "</ul></div>")
+
+
 def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio: float, hoy: dt.date) -> str:
     e = html.escape
     hist = estado.get("historial", [])
@@ -139,6 +214,12 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     dca_btc = sum(h["btc"] if h["tipo"] == "compra" else h["usd"] / h["precio"]
                   for h in ops if h["tipo"] == "compra" or (h["tipo"] == "guardar" and h["precio"]))
     nuc = cfg["ventas"]["nucleo"] * estado["btc_maximo"]
+
+    def ck(ok):
+        """Marca de estado: tilde lleno (sí), círculo vacío (no), punteado (todavía no se sabe)."""
+        return ("<span class='ck si' aria-label='se cumple'>✓</span>" if ok else
+                "<span class='ck pend' aria-label='provisorio'></span>" if ok is None else
+                "<span class='ck no' aria-label='no se cumple'></span>")
 
     def tile(titulo, valor_, sub=""):
         return (f"<div class='tile'><div class='tt'>{titulo}{info(AYUDA[titulo])}</div><div class='tv'>{valor_}</div>"
@@ -159,10 +240,10 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     # ---- mercado
     a, b = cfg["ventas"]["meses_desde_halving"]
     conds = condiciones_techo(ind, cfg)
-    filas_c = "".join(f"<li>{'✅' if c.cumple else '❌'} <b>{e(c.nombre)}</b>{info(AYUDA.get(c.nombre, ''))}<br><span>{e(c.detalle)}</span></li>"
+    filas_c = "".join(f"<li>{ck(c.cumple)}<b>{e(c.nombre)}</b>{info(AYUDA.get(c.nombre, ''))}<br><span>{e(c.detalle)}</span></li>"
                       for c in conds)
     conds_k = condiciones_compra(ind, cfg, estado)
-    filas_k = "".join(f"<li>{'✅' if c.cumple else '❌'} <b>{e(c.nombre)}</b>{info(AYUDA.get(c.nombre, ''))}<br><span>{e(c.detalle)}</span></li>"
+    filas_k = "".join(f"<li>{ck(c.cumple)}<b>{e(c.nombre)}</b>{info(AYUDA.get(c.nombre, ''))}<br><span>{e(c.detalle)}</span></li>"
                       for c in conds_k)
     hacia_venta = ind.venta / ind.mvrv - 1
     hacia_recompra = ind.recompra / ind.mvrv - 1
@@ -194,8 +275,8 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
              + "</span></div></div>")
     # ---- reloj del ciclo: ¿viene en fecha?
     hits = ciclo.hitos(df, pd.Timestamp(hoy) + pd.Timedelta(days=1), cfg)
-    icono = lambda ok: "⏳" if ok is None else "✅" if ok else "⚠️"
-    filas_h = "".join(f"<li>{icono(ok)} <b>{e(n)}</b><br><span>{e(d)}</span></li>" for n, d, ok in hits)
+    filas_h = "".join(f"<li>{ck(ok) if ok is not False else chr(60) + 'span class=' + chr(39) + 'ck mal' + chr(39) + ' aria-label=' + chr(39) + 'fuera de fecha' + chr(39) + '>!</span>'}<b>{e(n)}{'' if ok is None else ' en fecha' if ok else ' fuera de fecha'}</b><br><span>{e(d)}</span></li>"
+                      for n, d, ok in hits)
     if cal:
         dia0 = lambda h_: (h_ + pd.Timedelta(days=cal["desde"]), h_ + pd.Timedelta(days=cal["hasta"]))
         prox_v = next((dia0(x) for x in hv if dia0(x)[1] >= pd.Timestamp(hoy)), None)
@@ -206,7 +287,7 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
                    + ("" if pesa else ". En pausa: el piso previo no cayó en fecha") + ". /calendario no para apagarlo.")
     else:
         cal_txt = "Apagado. /calendario si para prenderlo."
-    filas_h += f"<li>📅 <b>Calendario de ventas</b><br><span>{e(cal_txt)}</span></li>"
+    filas_h += f"<li>{ck(bool(cal))}<b>Calendario de ventas</b><br><span>{e(cal_txt)}</span></li>"
     reloj_html = f"<h3>¿El ciclo viene en fecha?{info(AYUDA['reloj'])}</h3><ul class='conds'>{filas_h}</ul>"
     rp = precio / ind.mvrv if ind.mvrv else 0
     conf = confirmador(estado, cfg)
@@ -214,16 +295,26 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
     u_rr = cfg.get("confirmadores", {}).get("reserve_risk", {}).get("umbral_piso", 0.0007)
     tarjeta_rr = (f"<div class='rrc {'ok' if conf[1] else ''}'><span>Reserve Risk · confirmador de compras"
                   f"{info(AYUDA['rr'].format(u=fm(u_rr, 4)))}</span><b>{fm(rrd['valor'], 5)}</b>"
-                  f"<em>{'✅ Confirma: zona de piso histórica' if conf[1] else '⚪ No confirma: fuera de la zona de piso'}"
+                  f"<em>{'Confirma: zona de piso histórica' if conf[1] else 'No confirma: fuera de la zona de piso'}"
                   f"{' · dato del ' + rrd['fecha'][8:10] + '/' + rrd['fecha'][5:7] if rrd.get('fecha') else ''}</em></div>"
                   if conf else "")
+    tope_m = max(ind.venta * 1.25, ind.mvrv * 1.1)
+    zx = lambda v: f"{min(100, max(0, v / tope_m * 100)):.1f}%"
+    barra_mvrv = (f"<div class='zm' role='img' aria-label='MVRV {fm(ind.mvrv, 2)}: recompra debajo de {fm(ind.recompra, 2)}, "
+                  f"venta desde {fm(ind.venta, 2)}'><div class='zm-r' style='width:{zx(ind.recompra)}'></div>"
+                  f"<div class='zm-v' style='left:{zx(ind.venta)}'></div><div class='zm-h' style='left:{zx(ind.mvrv)}'></div></div>"
+                  f"<div class='zml'><span>recompra &lt; {fm(ind.recompra, 2)}</span><span>MVRV hoy <b>{fm(ind.mvrv, 2)}</b></span>"
+                  f"<span>venta ≥ {fm(ind.venta, 2)}</span></div>")
+    txt_fase = fase(ind, cfg, estado)
+    cl_fase = "piso" if txt_fase.startswith("Zona de piso") else "techo" if txt_fase.startswith(("Ventana", "Pausa")) else ""
+    nombre_fase, _, resto_fase = txt_fase.partition(":")
     mercado = (f"<div class='card'><h2>Mercado hoy</h2>"
                f"<div class='kv'><div><span>BTC{info(AYUDA['BTC'])}</span><b>USD {fm(precio)}</b></div>"
                f"<div><span>MVRV{info(AYUDA['MVRV'].format(rp=fm(rp)))}</span><b>{fm(ind.mvrv, 2)}</b></div>"
                f"<div><span>Venta: MVRV ≥{info(AYUDA['venta'].format(usd=fm(ind.venta * rp)))}</span><b>{fm(ind.venta, 2)}</b></div>"
                f"<div><span>Recompra: MVRV &lt;{info(AYUDA['recompra'].format(usd=fm(ind.recompra * rp)))}</span><b>{fm(ind.recompra, 2)}</b></div>"
-               + tarjeta_rr + "</div>"
-               f"<p class='fase'>{e(fase(ind, cfg, estado))}{info(AYUDA['fase'])}</p><p>{dist}</p>"
+               + tarjeta_rr + "</div>" + barra_mvrv +
+               f"<p class='fase {cl_fase}'><b>{e(nombre_fase)}</b>{':' + e(resto_fase) if resto_fase else ''}{info(AYUDA['fase'])}</p><p>{dist}</p>"
                f"<h3>Ciclo de halving{info(AYUDA['ciclo'])}</h3>{barra}{reloj_html}"
                f"<h3>Condiciones de venta{info(AYUDA['condiciones'].format(venta=texto_venta(cfg).capitalize()))}</h3><ul class='conds'>{filas_c}</ul>"
                f"<h3>Condiciones de compra y recompra{info(AYUDA['condiciones_compra'].format(recompra=texto_recompra(cfg).capitalize()))}</h3><ul class='conds'>{filas_k}</ul></div>")
@@ -278,7 +369,7 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
                      f"<td>vence {dt.date.fromisoformat(p['vence']):%d/%m}</td></tr>" for i, p in pend.items())
     t_pasos = "".join(
         f"<tr><td>{dt.date.fromisoformat(h['fecha'][:10]):%d/%m/%y}</td>"
-        f"<td><i class='dot' style='background:{COL.get(h['tipo'], '#ccc')}'></i>{NOMBRE.get(h['tipo'], h['tipo'])}</td>"
+        f"<td style='color:{COL_T.get(h['tipo'], '#555')};font-weight:600'><i class='dot' style='background:{COL.get(h['tipo'], '#ccc')}'></i>{NOMBRE.get(h['tipo'], h['tipo'])}</td>"
         f"<td class='n'>{'USD ' + fm(h['usd']) if h['usd'] else ''}</td>"
         f"<td class='n'>{fm(h['btc'], 6) if h['btc'] else ''}</td>"
         f"<td class='n'>{fm(h['precio']) if h['precio'] else ''}</td>"
@@ -316,6 +407,9 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
                    f"Ver todos ({len(hist)})</button>" if len(hist) > 10 else "") if t_pasos else "<p class='mut'>Todavía no hay pasos registrados.</p>")
              + "</div>")
 
+    accion_html = que_toca(estado, cfg, ind, hoy, txt_fase)
+    proximo_html = proximos(estado, cfg, ind, hoy)
+
     sim = json.dumps(simulador(df, estado, cfg))
     try:
         prestamo = panel_prestamo.seccion(precio, ind.mvrv, ind.venta, ind.recompra, cfg, estado, hoy)
@@ -326,7 +420,7 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
         h_precio=f"USD {fm(precio)}", h_mvrv=fm(ind.mvrv, 2), h_btc=f"{fm(btc, 4)} BTC", tiles=tiles, mercado=mercado,
         g_precio=g_precio, g_mvrv=g_mvrv, ley=ley or "<span class='mut'>Los puntos son tus operaciones.</span>",
         g_tenencia=g_tenencia or "<div class='card'><h2>Tus BTC en el tiempo</h2><p class='mut'>Aparece cuando haya pasos registrados.</p></div>",
-        pendientes=pendientes + salud_html, pasos=pasos, prestamo=prestamo, sim=sim.replace("</", "<\\/")
+        accion=accion_html, pendientes=proximo_html + pendientes + salud_html, pasos=pasos, prestamo=prestamo, sim=sim.replace("</", "<\\/")
     ).replace("/*GRAFICOS*/", JS_GRAFICOS).replace("/*PRESTAMO*/", panel_prestamo.JS).replace("/*CSS_PRESTAMO*/", panel_prestamo.CSS)
 
 
@@ -335,7 +429,7 @@ PLANTILLA = """<!DOCTYPE html>
 <title>Panel estrategia BTC</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2732%27 fill=%27%23f7931a%27/%3E%3Ctext x=%2732%27 y=%2746%27 font-size=%2740%27 font-weight=%27700%27 text-anchor=%27middle%27 fill=%27white%27 font-family=%27Arial,sans-serif%27%3E%E2%82%BF%3C/text%3E%3C/svg%3E">
 <style>
-:root{{--bg:#f3f4f6;--s:#fff;--t:#191919;--t2:#666;--line:#e5e7eb;--acc:#f7931a;--blue:#257de0;--sell:#f47230;--buy:#00b894}}
+:root{{--bg:#f3f4f6;--s:#fff;--t:#191919;--t2:#666;--line:#e5e7eb;--acc:#f7931a;--blue:#257de0;--sell:#f47230;--buy:#00b894;--blue-t:#1d6bc2;--sell-t:#b8470f;--buy-t:#00745c}}
 *{{box-sizing:border-box;min-width:0}}
 body{{margin:0;background:var(--bg);color:var(--t);font:15px/1.45 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}}
 .in{{max-width:1480px;margin:0 auto;padding:0 clamp(10px,2vw,28px)}}
@@ -350,9 +444,20 @@ nav{{display:flex;gap:6px;padding-top:10px}}
 nav button{{flex:0 1 220px;border:0;padding:10px 14px;border-radius:10px 10px 0 0;background:#e5e7eb;font:600 15px inherit;color:var(--t2);cursor:pointer}}
 nav button.on{{background:var(--s);color:var(--t)}}
 .tab{{display:none}}.tab.on{{display:block}}
-.tiles{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;background:var(--s);padding:12px;border-radius:0 12px 12px 12px}}
-.tile{{border:1px solid var(--line);border-radius:10px;padding:10px 12px}}.tt{{font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.5px}}
-.tv{{font-size:clamp(18px,1.6vw,24px);font-weight:700;margin:2px 0;font-variant-numeric:tabular-nums}}.ts{{font-size:13px;color:var(--t2)}}
+.tiles{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:12px}}
+.tile{{background:var(--s);border:1px solid var(--line);border-radius:10px;padding:14px 16px}}
+.accion{{background:var(--s);border-radius:0 12px 12px 12px;padding:clamp(16px,2vw,24px);display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center}}
+.ac-t{{flex:999 1 480px;display:flex;flex-direction:column;gap:6px}}.ac-k{{font-size:12px;letter-spacing:.5px;text-transform:uppercase;color:var(--t2);font-weight:700}}
+.accion h2{{margin:0;font-size:clamp(20px,2vw,26px);line-height:1.2}}.accion p{{margin:0;color:#444;max-width:720px}}.ac-s{{font-size:13px;color:var(--t2)}}
+.ac-b{{flex:1 1 260px;display:flex;flex-wrap:wrap;gap:8px}}.ac-b a{{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:8px;font-weight:700;text-decoration:none;flex:1 1 120px}}
+.ac-b .b1{{flex-basis:100%;min-height:48px;background:var(--buy-t);color:#fff;font-size:16px}}.ac-b .b2{{border:1px solid #d1d5db;color:var(--t);background:#fff}}.cmd{{font-size:14px}}
+.ck{{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;margin-right:8px;vertical-align:-5px;font-size:12px;font-weight:700;box-sizing:border-box}}
+.ck.si{{background:var(--buy-t);color:#fff}}.ck.no{{border:2px solid #9ca3af}}.ck.pend{{border:2px dashed #9a5b00}}.ck.mal{{background:var(--sell-t);color:#fff}}
+.zm{{position:relative;height:10px;border-radius:5px;background:#e5e7eb;margin:16px 0 6px}}.zm-r{{position:absolute;left:0;top:0;bottom:0;background:var(--buy-t);border-radius:5px 0 0 5px}}
+.zm-v{{position:absolute;right:0;top:0;bottom:0;background:var(--sell-t);border-radius:0 5px 5px 0}}.zm-h{{position:absolute;top:-4px;width:4px;height:18px;margin-left:-2px;border-radius:2px;background:var(--t)}}
+.zml{{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--t2)}}.zml b{{color:var(--t)}}
+.prox{{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}}.prox li{{display:flex;gap:12px;align-items:baseline}}.prox .n{{flex:none;width:72px;font-weight:700}}.tt{{font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.5px}}
+.tv{{font-size:clamp(20px,1.8vw,28px);font-weight:700;margin:4px 0;font-variant-numeric:tabular-nums}}.ts{{font-size:13px;color:var(--t2)}}
 .g2{{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:12px;margin-top:12px;align-items:start}}
 .col{{display:grid;gap:12px}}
 .card{{background:var(--s);border:1px solid var(--line);border-radius:12px;padding:14px 16px;position:relative}}
@@ -361,14 +466,14 @@ h2{{font-size:17px;margin:0 0 8px}}h3{{font-size:14px;margin:16px 0 6px}}
 .kv{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}.kv>div{{background:#f9fafb;border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;justify-content:space-between;gap:2px;min-height:62px}}.kv>div.rrc{{min-height:0}}
 .rrc{{grid-column:1/-1;grid-row:span 1}}.rrc.ok{{background:#e8f7f1!important}}.rrc em{{display:block;font-style:normal;font-size:13px;color:var(--t2)}}.rrc.ok em{{color:#00664f}}
 .kv>div>span{{display:block;font-size:12px;color:var(--t2);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}.kv>div.rrc>span{{white-space:normal}}.kv b{{font-size:18px;font-variant-numeric:tabular-nums}}
-.fase{{background:#fff7e6;color:#7a4b00;border-radius:8px;padding:8px 10px}}.mut{{color:var(--t2)}}
+.fase{{background:#fff7e6;color:#7a4b00;border-radius:8px;padding:10px 12px}}.fase.piso{{background:#e8f7f1;color:#00664f}}.fase.techo{{background:#fff1e8;color:#8a3a0c}}.mut{{color:var(--t2)}}
 .cl{{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--t2)}}.cl b{{color:var(--t)}}.cl .r{{text-align:right}}
 .bar{{position:relative;height:12px;background:#e5e7eb;border-radius:6px;margin:28px 0 4px}}
 .done{{position:absolute;left:0;top:0;bottom:0;background:#cfd8e3;border-radius:6px}}
 .win{{position:absolute;top:0;bottom:0;background:rgba(244,114,48,.35);border-radius:4px}}.calk{{display:inline-block;width:14px;height:8px;margin-right:4px;vertical-align:middle;border-radius:2px;background:repeating-linear-gradient(45deg,rgba(194,65,12,.7) 0 3px,transparent 3px 6px)}}.calw{{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,rgba(194,65,12,.55) 0 3px,transparent 3px 6px);border-radius:4px}}
 .now{{position:absolute;top:-5px;width:4px;height:22px;margin-left:-2px;background:#191919;border-radius:2px}}
 .now span{{position:absolute;top:-19px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:700;background:#191919;color:#fff;padding:1px 6px;border-radius:4px;line-height:14px;white-space:nowrap}}.now span.a0{{left:-2px;transform:none}}.now span.a1{{left:auto;right:-2px;transform:none}}
-.barl{{position:relative;height:16px;font-size:11px;color:var(--sell)}}.barl span{{position:absolute;transform:translateX(-50%);white-space:nowrap}}
+.barl{{font-size:12px;color:var(--sell-t);margin:6px 0 14px;line-height:1.5}}.barl span{{display:block}}
 .conds{{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}}
 .conds li{{background:#f9fafb;border-radius:8px;padding:8px 10px;font-size:14px}}.conds span{{color:var(--t2);font-size:13px}}
 .chart{{position:relative;width:100%}}.chart svg{{display:block;width:100%;height:100%;overflow:visible}}
@@ -401,6 +506,7 @@ footer{{text-align:center;color:var(--t2);font-size:12px;margin:14px 0 24px}}
 <div class="in"><nav><button class="on" data-t="r">Resumen</button><button data-t="s">Simulador</button><button data-t="p">Préstamo</button></nav></div>
 <main>
 <section class="tab on" id="t-r"><div class="in">
+{accion}
 <div class="tiles">{tiles}</div>
 <div class="g2">{mercado}
 <div class="col">

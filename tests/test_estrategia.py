@@ -902,3 +902,43 @@ def test_el_aviso_de_venta_explica_creciente_calendario_y_nucleo():
     assert "Venta n.º 3 del ciclo" in a.motivo and "Calendario: día 502 del halving" in a.motivo and "3% → 6%" in a.motivo
     a = [x for x in evaluar_semana(ind, 110000, c, estado(btc=0.52, btc_maximo=1.0, ventas_ciclo_actual=2)) if x.tipo == "venta"][0]
     assert "núcleo" in a.motivo and a.btc == pytest.approx(0.02)
+
+
+# ------------------------------------------------------------------ rediseño (design system btc-strat)
+def test_que_te_toca_hacer_muestra_la_pendiente_con_botones_o_lo_proximo(monkeypatch):
+    from estrategia import panel
+    c = cfg()
+    ind = Indicadores(pd.Timestamp("2026-12-07"), 46650, 0.97, 50000, 90000, 0, 1.2, 0, 0, 0, 31.6, venta=1.9, recompra=1.0)
+    e = estado(btc=0.6, btc_maximo=0.7, usdc=4140, pendientes={"C261208": {
+        "tipo": "recompra", "titulo": "Recomprar 1/6 de los USDC", "usd": 690, "btc": 0.0148, "motivo": "Zona de piso.",
+        "creada": "2026-12-08", "vence": "2026-12-21", "ultimo_aviso": "2026-12-08", "avisos": 1}})
+    monkeypatch.setenv("SMTP_USER", "yo@gmail.com")
+    h = panel.que_toca(e, c, ind, dt.date(2026, 12, 8), "Zona de piso: x")
+    assert "Qué te toca hacer" in h and "Recomprar 1/6 de los USDC" in h and "USD 690" in h and "Vence el 21/12" in h
+    assert "subject=%5BBTC%5D%20HECHO%20C261208" in h and "subject=%5BBTC%5D%20NO%20C261208" in h
+    monkeypatch.delenv("SMTP_USER")
+    assert "/hecho C261208" in panel.que_toca(e, c, ind, dt.date(2026, 12, 8), "Zona de piso: x")
+    e["pendientes"] = {}
+    h = panel.que_toca(e, c, ind, dt.date(2026, 12, 8), "Zona de piso: x")
+    assert "Nada por ahora" in h and "Comprar USD 1.000 de BTC el 05/01" in h
+
+
+def test_proximo_en_el_calendario_en_orden():
+    from estrategia import panel
+    c = cfg()
+    c["ventas"]["calendario"] = {"desde": 450, "hasta": 700, "multiplicador": 2, "tope": 0.12}
+    ind = Indicadores(pd.Timestamp("2026-12-07"), 46650, 0.97, 50000, 90000, 0, 1.2, 0, 0, 0, 31.6, venta=1.9, recompra=1.0)
+    h = panel.proximos(estado(usdc=4140), c, ind, dt.date(2026, 12, 8))
+    assert h.index("05/01/27") < h.index("red de seguridad") < h.index("ventana de venta") < h.index("calendario de ventas")
+
+
+def test_mail_rediseñado_sin_emojis_de_estado_y_con_contraste():
+    from estrategia import mensajes
+    from estrategia.reglas import Accion, Condicion
+    c = cfg()
+    ind = Indicadores(pd.Timestamp("2029-10-08"), 138000, 2.0, 140000, 145000, 0, 2.05, 0, 0, 0, 18, venta=1.9, recompra=1.0)
+    a = Accion("venta", "Vender 6% de tus BTC", usd=5150, btc=0.0373, motivo="Venta n.º 3 del ciclo.",
+               condiciones=[Condicion("Euforia reciente", True, "MVRV 2,05"), Condicion("Ventana", False, "mes 30")], id="V291008")
+    m = mensajes.email("Revisión semanal", [a], ind, 138000, estado(btc=0.6, btc_maximo=0.7), c, "yo@gmail.com")
+    assert "Venta · zona de techo" in m and "Vender 6% de tus BTC" in m and "Por qué:" in m and "Las condiciones de hoy" in m
+    assert "#00745c" in m and "#16a34a" not in m and "✅" not in m and "❌" not in m and "border-left" not in m
