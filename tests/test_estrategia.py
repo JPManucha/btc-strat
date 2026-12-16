@@ -890,3 +890,15 @@ def test_panel_muestra_el_reloj_del_ciclo_y_el_simulador_el_calendario():
     assert "Calendario de ventas" in html and "class='calw'" in html
     sim = panel.simulador(h, e, real)
     assert '"calendario": {"desde": 450' in sim and "pisoEnFecha" in sim
+
+
+def test_el_aviso_de_venta_explica_creciente_calendario_y_nucleo():
+    c = cfg()
+    c["ventas"].update(escala="creciente", escala_inicio=0.01, escala_paso=0.01, escala_tope=0.06,
+                       calendario={"desde": 450, "hasta": 700, "multiplicador": 2, "tope": 0.12})
+    ind = Indicadores(pd.Timestamp("2025-09-01"), 110000, 2.0, 115000, 118000, 0, 2.0, 0, 0, 0, 16.5, venta=1.9, recompra=1.1)
+    a = [x for x in evaluar_semana(ind, 110000, c, estado(btc=1.0, btc_maximo=1.0, ventas_ciclo_actual=2)) if x.tipo == "venta"][0]
+    assert a.titulo == "Vender 6% de tus BTC"
+    assert "Venta n.º 3 del ciclo" in a.motivo and "Calendario: día 502 del halving" in a.motivo and "3% → 6%" in a.motivo
+    a = [x for x in evaluar_semana(ind, 110000, c, estado(btc=0.52, btc_maximo=1.0, ventas_ciclo_actual=2)) if x.tipo == "venta"][0]
+    assert "núcleo" in a.motivo and a.btc == pytest.approx(0.02)

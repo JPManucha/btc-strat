@@ -189,7 +189,9 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
              f"<div class='win' style='left:{a / total:.1%};width:{(b - a) / total:.1%}' title='Ventana de venta'></div>"
              + (f"<div class='calw' style='left:{cal_a / total:.1%};width:{(cal_b - cal_a) / total:.1%}' title='Calendario: ventas al doble'></div>" if cal else "")
              + f"<div class='now' style='left:{pos:.1%}'><span class='{'a0' if pos < .08 else 'a1' if pos > .92 else ''}'>hoy</span></div></div>"
-             f"<div class='barl'><span style='left:{(a + b) / 2 / total:.1%}'>ventana de venta (meses {a}–{b})</span></div></div>")
+             f"<div class='barl'><span style='left:{(a + b) / 2 / total:.1%}'>ventana de venta (meses {a}–{b})"
+             + (f"<br><i class='calk'></i>rayado: calendario, ventas al {cal.get('multiplicador', 2):g}× (días {cal['desde']}–{cal['hasta']})" if cal else "")
+             + "</span></div></div>")
     # ---- reloj del ciclo: ¿viene en fecha?
     hits = ciclo.hitos(df, pd.Timestamp(hoy) + pd.Timedelta(days=1), cfg)
     icono = lambda ok: "⏳" if ok is None else "✅" if ok else "⚠️"
@@ -363,7 +365,7 @@ h2{{font-size:17px;margin:0 0 8px}}h3{{font-size:14px;margin:16px 0 6px}}
 .cl{{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--t2)}}.cl b{{color:var(--t)}}.cl .r{{text-align:right}}
 .bar{{position:relative;height:12px;background:#e5e7eb;border-radius:6px;margin:28px 0 4px}}
 .done{{position:absolute;left:0;top:0;bottom:0;background:#cfd8e3;border-radius:6px}}
-.win{{position:absolute;top:0;bottom:0;background:rgba(244,114,48,.35);border-radius:4px}}.calw{{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,rgba(194,65,12,.55) 0 3px,transparent 3px 6px);border-radius:4px}}
+.win{{position:absolute;top:0;bottom:0;background:rgba(244,114,48,.35);border-radius:4px}}.calk{{display:inline-block;width:14px;height:8px;margin-right:4px;vertical-align:middle;border-radius:2px;background:repeating-linear-gradient(45deg,rgba(194,65,12,.7) 0 3px,transparent 3px 6px)}}.calw{{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,rgba(194,65,12,.55) 0 3px,transparent 3px 6px);border-radius:4px}}
 .now{{position:absolute;top:-5px;width:4px;height:22px;margin-left:-2px;background:#191919;border-radius:2px}}
 .now span{{position:absolute;top:-19px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:700;background:#191919;color:#fff;padding:1px 6px;border-radius:4px;line-height:14px;white-space:nowrap}}.now span.a0{{left:-2px;transform:none}}.now span.a1{{left:auto;right:-2px;transform:none}}
 .barl{{position:relative;height:16px;font-size:11px;color:var(--sell)}}.barl span{{position:absolute;transform:translateX(-50%);white-space:nowrap}}
