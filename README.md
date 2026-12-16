@@ -9,7 +9,7 @@ Corre gratis en **GitHub Actions**: no necesitás dejar ninguna compu prendida.
 |---|---|---|
 | Día 5 de cada mes | Aporte mensual | Comprar USD 1.000 de BTC (o guardarlos en USDC durante la pausa de techo) · recompra escalonada de los USDC si MVRV < umbral (1/6 cerca del umbral, 1/3 con 10% abajo, 1/2 con 20% abajo) · red de seguridad 1/6 desde el mes 33 · pago de adelantos |
 | Cada lunes | Zona de techo | Vender de forma creciente: 1% la primera semana, +1% por cada venta del ciclo, hasta 6% (si se cumplen las 4 condiciones) · aviso "zona de euforia, todavía no vender" · resumen semanal |
-| Todos los días | Préstamo Nexo | LTV estimado, regla de salida si BTC cae −15%, aviso de los 45 días |
+| Todos los días | Préstamo Nexo | LTV estimado, regla de salida si BTC cae −15%, aviso de los 45 días · en el panel: cuándo cancelar, comprar o pagar, y cuánto ampliar |
 | Opcional | Adelantos en correcciones alcistas | Desactivado por defecto (`opcion_adelantos.activa`) |
 
 Cada mensaje trae: la acción, el monto en USD y BTC, el motivo, cada condición con ✅/❌, la fase del ciclo, los umbrales extrapolados del ciclo actual y tu cartera.
@@ -87,6 +87,20 @@ Te llega adjunto al resumen de cada lunes (mail y Telegram) y cuando quieras con
 **Con link fijo y privado (Cloudflare Pages + Access):** si cargás los secrets `CLOUDFLARE_API_TOKEN` (permiso *Account › Cloudflare Pages › Edit*) y `CLOUDFLARE_ACCOUNT_ID`, cada corrida publica el panel en `https://panel.btc-strat.pages.dev`. En Cloudflare: *Workers & Pages › btc-strat › Settings › Access policy › Enable* para que pida tu mail y un código.
 
 > Para abrirlo desde el celular: en Telegram tocá el archivo y elegí abrirlo con el navegador; en Gmail, descargalo y abrilo. El simulador necesita internet (carga la librería de gráficos).
+
+## Panel: pestaña Préstamo
+
+Todo se calcula contando **solo el BTC como garantía** (el caso conservador).
+
+- **Tu préstamo hoy**: deuda con el interés acumulado, LTV, días, cuánto puede caer BTC hasta el primer aviso de Nexo (71,4%), suba desde tu precio de entrada y zona del ciclo (piso, neutral o techo según el MVRV).
+- **¿Qué hacer hoy?**
+  - *Cancelar*: si usaste parte del préstamo para comprar BTC (`prestamo.apalancado_usd`), te dice en qué celda de la matriz estás y qué toca.
+  - *Plata extra (aporte, sueldo)*: **comprar BTC** solo en zona de piso con LTV < 55%; **pagar** en zona de techo, en neutral o con LTV ≥ 60% (pagar rinde la tasa anual seguro).
+  - *Ampliar la deuda*: solo si se cumplen a la vez zona de piso, LTV final ≤ 40%, reserva para otra caída de 40% y plata que no necesitás en 12–18 meses. Te dice hasta cuánto.
+- **Matriz: cuándo cancelar**: suba de BTC (−30% a +100%) × días de préstamo (30 a 365), con tres vistas: qué hacer, ganancia en USD contra no haber pedido y LTV. Las reglas, en orden: ⚠️ *Bajar deuda* si el LTV ≥ 65% · ✅ *Cancelar* si la ganancia ≥ USD 200 · ⏱ *Cerrar por tiempo* desde los 180 días · *Mantener* / *Esperar*. Los supuestos se cambian en la página y la matriz se recalcula; ↺ vuelve a los de `config.yml`. El recuadro marca dónde estás hoy.
+- **Calculadora: cuánto ampliar**: con garantía, deuda y LTV objetivo, cuánto pedir para comprar BTC y quedar justo en ese LTV: `X = (LTV·Garantía − Deuda) ÷ (1 − LTV·(1 − spread))`.
+
+Los parámetros están en `prestamo.matriz` y `prestamo.decision` de `config.yml`. Las fórmulas están en `estrategia/deuda.py` (y repetidas en JavaScript en `estrategia/panel_prestamo.py`); `tests/test_deuda.py` verifica que den los mismos números que la planilla.
 
 ## Confirmar lo que hiciste
 
@@ -178,7 +192,7 @@ Se leen en la próxima revisión (cada hora, no es instantáneo).
 
 - `aporte_mensual_usd`, `dia_de_aporte`: cuánto y cuándo.
 - `ventas` / `recompra`: parámetros de la estrategia (venta creciente 1%→6% semanal, núcleo 50%, ventana 10–24 meses, piso 1,5…).
-- `prestamo`: datos del préstamo de Nexo. **Cuando lo devuelvas, poné `activo: false`** (o mandá `/prestamo saldado`).
+- `prestamo`: datos del préstamo de Nexo. **Cuando lo devuelvas, poné `activo: false`** (o mandá `/prestamo saldado`). `precio_entrada` y `apalancado_usd` (lo que pediste para comprar BTC; sumalo también a `colateral_btc`) alimentan la matriz; `matriz` y `decision` son los umbrales de la pestaña Préstamo.
 - `opcion_adelantos.activa`: `true` para recibir avisos de compra adelantada en correcciones de mercado alcista.
 - `notificaciones`: prender/apagar Telegram, mail y resumen semanal.
 - `confirmacion`: activar la confirmación y cada cuántos días recordar. `hora_de_aviso`: desde qué hora salen los avisos.
@@ -192,6 +206,7 @@ Se leen en la próxima revisión (cada hora, no es instantáneo).
 - `registro.csv` — historial de todas las recomendaciones.
 - `estrategia/pendientes.py` — confirmaciones, recordatorios y vencimientos.
 - `estrategia/panel.py` y `simulador.tpl.html` — el panel.
+- `estrategia/deuda.py` y `estrategia/panel_prestamo.py` — decisiones del préstamo y su pestaña del panel.
 - `panel.html` — el último panel generado.
 - `estrategia/salud.py` y `estrategia/revision.py` — health check y alertas de revisión del modelo.
 - `estres/` — simulaciones de estrés (`base.json` es la referencia).

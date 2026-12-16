@@ -16,7 +16,7 @@ import pandas as pd
 from .reglas import (Indicadores, condiciones_compra, condiciones_techo, epoca, escala_recompra, escala_venta, halvings,
                      texto_recompra, texto_venta)
 from .mensajes import confirmador, fase
-from . import salud
+from . import panel_prestamo, salud
 
 TPL_SIM = Path(__file__).with_name("simulador.tpl.html")
 AYUDA = {
@@ -295,12 +295,17 @@ def generar(df: pd.DataFrame, estado: dict, cfg: dict, ind: Indicadores, precio:
              + "</div>")
 
     sim = json.dumps(simulador(df, estado, cfg))
+    try:
+        prestamo = panel_prestamo.seccion(precio, ind.mvrv, ind.venta, ind.recompra, cfg, estado, hoy)
+    except Exception as ex:  # el panel no se cae por la pestaña del préstamo
+        prestamo = f"<div class='card'><h2>Préstamo</h2><p class='mut'>No pude armar esta pestaña: {e(str(ex))}</p></div>"
     return PLANTILLA.format(
         fecha=f"{hoy:%d/%m/%Y}", dato=f"{ind.fecha_dato:%d/%m/%Y}", hc=hc_html,
         h_precio=f"USD {fm(precio)}", h_mvrv=fm(ind.mvrv, 2), h_btc=f"{fm(btc, 4)} BTC", tiles=tiles, mercado=mercado,
         g_precio=g_precio, g_mvrv=g_mvrv, ley=ley or "<span class='mut'>Los puntos son tus operaciones.</span>",
         g_tenencia=g_tenencia or "<div class='card'><h2>Tus BTC en el tiempo</h2><p class='mut'>Aparece cuando haya pasos registrados.</p></div>",
-        pendientes=pendientes + salud_html, pasos=pasos, sim=sim.replace("</", "<\\/")).replace("/*GRAFICOS*/", JS_GRAFICOS)
+        pendientes=pendientes + salud_html, pasos=pasos, prestamo=prestamo, sim=sim.replace("</", "<\\/")
+    ).replace("/*GRAFICOS*/", JS_GRAFICOS).replace("/*PRESTAMO*/", panel_prestamo.JS).replace("/*CSS_PRESTAMO*/", panel_prestamo.CSS)
 
 
 PLANTILLA = """<!DOCTYPE html>
@@ -365,12 +370,13 @@ iframe{{width:100%;height:1600px;border:0;display:block;background:var(--bg)}}
 footer{{text-align:center;color:var(--t2);font-size:12px;margin:14px 0 24px}}
 @media(max-width:1100px){{.g2{{grid-template-columns:minmax(0,1fr)}}}}
 @media(max-width:820px){{.tiles{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}
+/*CSS_PRESTAMO*/
 @media(max-width:520px){{.conds{{grid-template-columns:minmax(0,1fr)}}.tv{{font-size:18px}}nav button{{flex:1}}}}
 </style></head><body>
 <header><div class="in"><small>ESTRATEGIA BTC POR ZONAS</small>
 <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#f7931a"/><text x="32" y="46" font-size="40" font-weight="700" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif">₿</text></svg>
 <div class="htx"><h1>Panel al {fecha}</h1><p>Datos de mercado al {dato}</p></div>{hc}</div></header>
-<div class="in"><nav><button class="on" data-t="r">Resumen</button><button data-t="s">Simulador</button></nav></div>
+<div class="in"><nav><button class="on" data-t="r">Resumen</button><button data-t="p">Préstamo</button><button data-t="s">Simulador</button></nav></div>
 <main>
 <section class="tab on" id="t-r"><div class="in">
 <div class="tiles">{tiles}</div>
@@ -382,6 +388,9 @@ footer{{text-align:center;color:var(--t2);font-size:12px;margin:14px 0 24px}}
 <div class="g2"><div class="col">{pendientes}</div><div class="col">{g_tenencia}</div></div>
 <div class="solo">{pasos}</div>
 <footer>La app avisa; la decisión y la operación son tuyas. No es asesoramiento financiero.</footer>
+</div></section>
+<section class="tab" id="t-p"><div class="in">{prestamo}
+<footer>Solo BTC como garantía. La app avisa; la decisión y la operación son tuyas. No es asesoramiento financiero.</footer>
 </div></section>
 <section class="tab" id="t-s"><iframe id="sim" title="Simulador"></iframe></section>
 </main>
@@ -399,6 +408,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{{
  b.classList.add('on');document.getElementById('t-'+b.dataset.t).classList.add('on');
  if(b.dataset.t==='s'&&!sim.srcdoc)sim.srcdoc=SIM;}});
 /*GRAFICOS*/
+/*PRESTAMO*/
 </script></body></html>"""
 
 
