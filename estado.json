@@ -1,7 +1,7 @@
 {
-  "btc": 0.021558693543171283,
+  "btc": 0.03852,
   "usdc": 0.0,
-  "btc_maximo": 0.021558693543171283,
+  "btc_maximo": 0.03852,
   "deuda_adelanto_usd": 0.0,
   "aportado_usd": 1000.0,
   "ultimo_mensual": "2026-12",
@@ -30,6 +30,17 @@
       "origen": "mail",
       "id": "C261206",
       "btc_total": 0.02155869,
+      "usdc_total": 0.0
+    },
+    {
+      "fecha": "2026-12-15",
+      "tipo": "ajuste",
+      "usd": 0.0,
+      "btc": 0.0,
+      "precio": 0,
+      "origen": "btc = 0.03852 (lo que tenés en Nexo)",
+      "id": "",
+      "btc_total": 0.03852,
       "usdc_total": 0.0
     }
   ],
